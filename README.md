@@ -1,23 +1,130 @@
-# 果园（本地版）
+# 🍊 果园 Orchard
 
-## 打开
-双击 `打开果园.command`。它会在本机起一个小服务器并打开 http://127.0.0.1:8765 。
-第一次双击如果 macOS 拦下，右键 → 打开 → 再点“打开”。
+**果园**是一个帮你拆解研究任务的小工具，界面是手绘风的果园。
 
-也可以在终端里：
+每个研究课题是一颗种子。把问题想清楚后播种，拆出来的任务长成枝叶。对每个任务，果园帮你判断它适合交给 AI agent，还是该自己动手；派给 agent 的任务，它会帮你写好指令。做完验收通过的任务会结出果子。
+
+它在你自己的电脑上运行，数据只存在本机，不需要注册账号，也不上传到任何地方。
+
+[English](#english)
+
+## 安装和打开
+
+先确认电脑上装了 [Node.js](https://nodejs.org) 22.13 或更新的版本。在终端里输入 `node -v` 就能查看版本。
+
+然后在终端里运行：
+
 ```
-cd /Volumes/exDateDisk/projects/tools/Orchard/initial
-python3 -m http.server 8765 --bind 127.0.0.1
+npx @amazingumi/guoyuan
 ```
-然后浏览器打开 http://127.0.0.1:8765 。
+
+浏览器会自动打开果园（http://127.0.0.1:8765）。用完之后，回到终端按 `Ctrl+C` 关掉它。
+
+如果会经常用，可以把它装成一个命令，以后输入 `guoyuan` 就能打开：
+
+```
+npm install -g @amazingumi/guoyuan
+guoyuan
+```
+
+## 怎么用
+
+**林间**：你所有的树都在这里。点“播下新种子”写下一个研究问题。想清楚以后勾上“目标清楚”再播种，然后往下拆任务：
+
+- 按 `Enter` 新建任务，`Tab` 缩进成子任务，`Shift+Tab` 提回上一级
+- 每个任务回答几个问题，比如目标清不清楚、结果好不好检验、能不能撤回。果园会据此建议把它归为“派”（交给 agent）、“人”（自己做）、“想”（还要想）或“拆”（继续拆）
+- 归为“派”的任务会生成一段给 agent 的指令，复制就能用
+- 每棵树有自己的**土壤**，用来写课题背景、试过的路、术语约定和数据位置。派发指令时会自动带上
+
+叶子的样子就是任务的状态：嫩芽是待处理，绿叶是进行中，花苞是等你验收，果子是已经通过，黄叶是需要返工。
+
+**朝夕**：把一天排成几段：巡园（验收、处理返工、派发）、深耕（专注做自己的事）、漫想（想还没想清楚的问题）、修枝（整理种子袋、安排明天）。每段可以计时。
+
+**四时**：按今天、本周、本月看收获了多少果子，派出去多少，返工多少。
+
+**种子袋**：右上角的小袋子，或者按 `Alt+S`。突然想到什么，先丢进去，修枝的时候再整理。
+
+**语言**：右上角“⋯ → 设置”里可以切换中文和英文。
 
 ## 数据存在哪
-存在浏览器的本地存储里（localStorage），跟着“浏览器 + 地址”走：
-- 请固定用同一个浏览器、同一个地址（127.0.0.1:8765）打开，换浏览器或换端口会看到空的果园。
-- 清除浏览器网站数据会把果园一起清掉。
-- 所以记得定期 ⋯ → 备份与导入 → 下载文件，存一份 json 备份；恢复时点“从文件导入”。
 
-## 和云端版的区别
-- 不再依赖 claude.ai 的 artifact 数据库，没有云同步。
-- 备份与导入多了“下载文件”和“从文件导入”。
-- 字体（霞鹜文楷）从 jsdelivr 加载；离线时自动退回系统楷体。
+所有数据都存在你电脑上的 `~/.guoyuan` 文件夹里：
+
+- `guoyuan.db`：果园的全部数据
+- `snapshots/`：每天自动留一份备份，保留最近 30 天
+
+想手动备份，可以在“⋯ → 备份与导入”里点“下载文件”。恢复时点“从文件导入”，选一份备份文件（自动快照也可以）。导入只会补上缺的内容，不会删掉现有的树。
+
+换电脑时，把整个 `~/.guoyuan` 文件夹拷过去就行。
+
+## 用手机打开
+
+```
+guoyuan --host 0.0.0.0
+```
+
+终端会显示一个局域网地址，在同一个 Wi-Fi 下的手机上打开它即可。注意果园没有密码，同一网络里的任何人都能打开和修改，只在你信任的网络里这样用。
+
+## 更多选项
+
+| 选项 | 说明 |
+|---|---|
+| `--port 8766` | 换一个端口（默认 8765） |
+| `--host 0.0.0.0` | 允许局域网里的其他设备访问（默认只有本机） |
+| `--data <文件夹>` | 把数据存到别的地方，比如移动硬盘 |
+| `--no-open` | 启动后不自动打开浏览器 |
+| `--help` | 查看所有选项 |
+
+## 常见问题
+
+**打开后是空的，之前的数据去哪了？** 数据存在 `--data` 指定的文件夹里，默认是 `~/.guoyuan`。如果之前用 `--data` 换过位置，请带上同样的参数再打开。
+
+**提示端口被占用？** 换一个端口，比如 `guoyuan --port 8766`。
+
+**字体看起来不一样？** 果园的手写字体是从网上加载的，没有网络时会换成系统自带的楷体，不影响使用。
+
+**怎么升级？** 用 `npx` 的话每次都会用最新版。装成命令的，运行 `npm install -g @amazingumi/guoyuan` 就会升级。
+
+**怎么卸载？** 运行 `npm uninstall -g @amazingumi/guoyuan`。数据还留在 `~/.guoyuan`，不需要的话手动删掉这个文件夹。
+
+---
+
+## English
+
+**Orchard** helps you break research work down into trees of tasks and decide which ones to hand to an AI agent and which to do yourself. It runs on your own computer and keeps your data there. There is no account and nothing is uploaded.
+
+### Install and open
+
+You need [Node.js](https://nodejs.org) 22.13 or newer. Then run:
+
+```
+npx @amazingumi/guoyuan
+```
+
+Your browser opens Orchard at http://127.0.0.1:8765. Press `Ctrl+C` in the terminal to stop it. To install it as a command: `npm install -g @amazingumi/guoyuan`, then run `guoyuan`.
+
+The interface is available in English and Chinese. Switch in **⋯ → Settings**.
+
+### How it works
+
+- **Grove**: all your trees. Plant a seed (a research question), then split it into tasks. For each task, Orchard suggests whether to send it to an agent, do it yourself, think more, or split it further, and writes the instructions for the agent. Each tree has **soil**: background, past attempts, terms and data locations that are added to every instruction.
+- **Day**: plan your day in blocks: Patrol (review and send), Deep work, Wander and Prune, each with an optional timer.
+- **Seasons**: what you harvested today, this week and this month.
+- **Seed bag** (`Alt+S`): capture ideas quickly and sort them later.
+
+### Your data
+
+Everything is stored in `~/.guoyuan`: `guoyuan.db` holds the data, and `snapshots/` keeps a daily backup for 30 days. You can also download a backup file from **⋯ → Backup & import** and import it again later. To move to another computer, copy the whole `~/.guoyuan` folder.
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `--port 8766` | Use another port (default 8765) |
+| `--host 0.0.0.0` | Allow other devices on your network (default: this computer only). There is no password. |
+| `--data <folder>` | Keep the data somewhere else |
+| `--no-open` | Don't open the browser |
+
+## License
+
+MIT

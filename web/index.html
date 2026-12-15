@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>果园</title>
+<meta name="description" content="果园 Orchard：把研究任务拆成树，决定哪些派给 AI agent、哪些自己做。">
+<meta name="theme-color" content="#dde9cf">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.7.0/style.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="garden">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<filter id="ink" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.6"/></filter>
+<filter id="inks" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".35" numOctaves="2" seed="5" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale=".9"/></filter>
+<filter id="wash" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".08" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5"/></filter>
+</defs></svg>
+
+<div class="app">
+<gy-header>
+  <div class="brand">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><g filter="url(#ink)"><circle cx="20" cy="23" r="12.5" fill="#ee9450" stroke="#bf6a2b" stroke-width="1.6"/><path d="M13.5 19.5q2.5-4 7-4" stroke="#fff" stroke-opacity=".75" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M20 11c0-2.6.8-4.6 2.4-6" stroke="#6b4c33" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M21 9.5c1.6-3.6 5.6-5.2 9.6-4-1.4 3.8-5.4 5.4-9.6 4z" fill="#94cb7f" stroke="#5d9a52" stroke-width="1.2"/></g></svg>
+    <b>果</b>
+  </div>
+  <div class="tabs" role="tablist">
+    <button id="tab-garden" role="tab" aria-selected="true">林间</button>
+    <button id="tab-today" role="tab" aria-selected="false">朝夕</button>
+    <button id="tab-stats" role="tab" aria-selected="false">四时</button>
+  </div>
+  <span class="sp"></span>
+  <div class="bagw">
+    <button class="bagb" id="bagb" aria-label="种子袋（Alt+S）" title="种子袋（Alt+S）" aria-expanded="false"><span id="bag-icon"></span><i id="bag-n" hidden></i></button>
+    <div class="bagp" id="bagp" hidden><form id="bagf"><input id="bagi" maxlength="300" autocomplete="off" placeholder="想到什么，先丢进来…" aria-label="丢进种子袋"></form><div id="bagl" class="bagl"></div></div>
+  </div>
+  <div class="more">
+    <button class="icb" id="b-more" aria-label="更多" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+    <div class="menu" id="menu" hidden>
+      <button id="b-set">设置</button>
+      <button id="b-backup">备份与导入</button>
+      <p class="sync" id="sync"><i></i><span>正在载入</span></p>
+    </div>
+  </div>
+</gy-header>
+
+<div class="main">
+<section class="pane left" id="left" aria-label="林间"><div class="loading">正在载入…</div></section>
+
+<aside class="pane right" id="right" aria-label="任务详情"></aside>
+</div>
+</div>
+
+<div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="ov-h">
+  <div class="dlg">
+    <h2 id="ov-h">备份与导入</h2>
+    <p>果园的数据存在本机的果园服务里，服务每天也会自动留一份快照。想自己另存一份，就点“下载文件”。下面是整座果园的数据，包括树、任务、种子袋和设置；要恢复时，点“从文件导入”选备份文件，或把备份粘贴进来再点“导入”。导入只补上缺的部分，已经有的不会重复，也不会删掉现有的树；设置会换成备份里的。</p>
+    <textarea id="ov-t" spellcheck="false" aria-label="备份数据"></textarea>
+    <div class="acts">
+      <button class="btn" id="ov-x">关闭</button>
+      <button class="btn" id="ov-f">从文件导入</button><input type="file" id="ov-fi" accept=".json,application/json,text/plain" hidden>
+      <button class="btn" id="ov-i">导入</button>
+      <button class="btn" id="ov-c">复制</button>
+      <button class="btn pri" id="ov-d">下载文件</button>
+    </div>
+  </div>
+</div>
+<div class="ov" id="mig" role="dialog" aria-modal="true" aria-labelledby="mig-h">
+  <div class="dlg">
+    <h2 id="mig-h">搬来旧的果园？</h2>
+    <p id="mig-p"></p>
+    <div class="acts">
+      <button class="btn" id="mig-n">不用了</button>
+      <button class="btn pri" id="mig-y">搬过来</button>
+    </div>
+  </div>
+</div>
+<div class="ov" id="set" role="dialog" aria-modal="true" aria-labelledby="set-h">
+  <div class="dlg">
+    <h2 id="set-h">设置</h2>
+    <div class="srow langrow"><label id="set-lang-l">语言 · Language</label><div class="seg" id="set-lang" role="group" aria-labelledby="set-lang-l"><button data-lang="zh" lang="zh-CN">中文</button><button data-lang="en" lang="en">English</button></div></div>
+    <p>朝夕里每一类时段的默认时长。点“开始”时还可以再改。</p>
+    <div id="set-b"></div>
+    <label class="fld" style="margin-top:14px"><span>每天大概能认真验收几项（派发会参考这个上限）</span><input type="number" id="set-cap" min="1" max="30"></label>
+    <div class="acts"><button class="btn" id="set-x">取消</button><button class="btn pri" id="set-ok">保存</button></div>
+  </div>
+</div>
+<div class="ov" id="dur" role="dialog" aria-modal="true" aria-labelledby="dur-h">
+  <div class="dlg"><h2 id="dur-h"></h2><p>这一段做多久？倒计时从你点“开始”的那一刻算起。</p>
+    <div class="seg" id="dur-o"></div>
+    <label class="fld" style="margin-top:14px"><span>或者自己填（分钟）</span><input type="number" id="dur-n" min="5" max="480" inputmode="numeric" placeholder="比如 45"></label>
+    <div class="acts"><button class="btn" id="dur-x">取消</button><button class="btn pri" id="dur-ok">开始</button></div></div>
+</div>
+<div class="ov" id="rw" role="dialog" aria-modal="true" aria-labelledby="rw-h">
+  <div class="dlg rw"><div id="rw-i"></div><h2 id="rw-h"></h2><p id="rw-p"></p><p id="rw-s"></p><div class="acts"><button class="btn" id="rw-x">好</button><button class="btn pri" id="rw-a" hidden>长成了，收进果仓</button></div></div>
+</div>
+<div class="toast" id="toast" role="status"><span id="toast-t"></span><button id="toast-u" hidden>撤销</button></div>
+
+<script src="i18n.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

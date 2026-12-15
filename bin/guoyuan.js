@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// 果园命令行入口：启动本地服务并打开浏览器。
+import { createRequire } from 'node:module';
+
+// 命令行说中文还是英文：跟系统语言走，也可以用 GUOYUAN_LANG=zh|en 指定。
+const sysLang = process.env.GUOYUAN_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || '';
+const ZH = /^zh/i.test(sysLang);
+const M = ZH ? {
+  node: v => `果园需要 Node.js 22.13 或更新的版本（现在是 ${v}）。请到 https://nodejs.org 安装新版。`,
+  needVal: a => `${a} 后面要跟一个值`,
+  unknown: a => `不认识的选项：${a}`,
+  badPort: '端口要是 1 到 65535 之间的整数',
+  dbFail: m => `打不开数据文件：${m}`,
+  running: u => `果园已经在运行：${u}`,
+  busy: p => `端口 ${p} 被别的程序占用了，换一个试试：guoyuan --port ${p + 1}`,
+  startFail: m => `启动失败：${m}`,
+  started: u => `果园已启动：${u}`,
+  lan: u => `局域网里打开：${u}`,
+  lanWarn: '注意：没有密码，同一网络里的任何人都能打开和修改。',
+  data: f => `数据：${f}`,
+  stopHint: '按 Ctrl+C 停止',
+  stopped: '果园已停止',
+  help: v => `果园 ${v}
+
+用法：guoyuan [选项]
+
+  -p, --port <端口>   监听的端口，默认 8765
+  -H, --host <地址>   监听的地址，默认 127.0.0.1（只有本机能打开）
+                      想让手机等局域网设备访问，用 --host 0.0.0.0
+  -d, --data <目录>   数据目录，默认 ~/.guoyuan（也可用环境变量 GUOYUAN_DATA）
+      --no-open       启动后不自动打开浏览器
+  -v, --version       显示版本
+  -h, --help          显示这段说明
+`
+} : {
+  node: v => `Orchard needs Node.js 22.13 or newer (you have ${v}). Get it from https://nodejs.org`,
+  needVal: a => `${a} needs a value`,
+  unknown: a => `Unknown option: ${a}`,
+  badPort: 'The port must be a whole number from 1 to 65535',
+  dbFail: m => `Can't open the data file: ${m}`,
+  running: u => `Orchard is already running: ${u}`,
+  busy: p => `Port ${p} is in use by another program. Try: guoyuan --port ${p + 1}`,
+  startFail: m => `Failed to start: ${m}`,
+  started: u => `Orchard is running: ${u}`,
+  lan: u => `On your local network: ${u}`,
+  lanWarn: 'Note: there is no password. Anyone on the same network can open and edit it.',
+  data: f => `Data: ${f}`,
+  stopHint: 'Press Ctrl+C to stop',
+  stopped: 'Orchard stopped',
+  help: v => `Orchard (果园) ${v}
+
+Usage: guoyuan [options]
+
+  -p, --port <port>   Port to listen on, default 8765
+  -H, --host <addr>   Address to listen on, default 127.0.0.1 (this computer only)
+                      Use --host 0.0.0.0 to open it from a phone on your network
+  -d, --data <dir>    Data folder, default ~/.guoyuan (or set GUOYUAN_DATA)
+      --no-open       Don't open the browser after starting
+  -v, --version       Show the version
+  -h, --help          Show this help
+`
+};
+
+const [maj, min] = process.versions.node.split('.').map(Number);
+if (maj < 22 || (maj === 22 && min < 13)) { console.error(M.node(process.versions.node)); process.exit(1); }
+// node:sqlite 在 Node 22/24 里还标着“实验性”，会打一行警告；这里把这一行静音，别的警告照常显示。
+const emit = process.emitWarning;
+process.emitWarning = function (w, ...a) {
+  if (String(w?.message ?? w).includes('SQLite')) return;
+  return emit.call(process, w, ...a);
+};
+
+const pkg = createRequire(import.meta.url)('../package.json');
+const os = await import('node:os');
+const path = await import('node:path');
+const { spawn } = await import('node:child_process');
+
+
+function parse(argv) {
+  const o = { port: 8765, host: '127.0.0.1', data: process.env.GUOYUAN_DATA || path.join(os.homedir(), '.guoyuan'), open: true };
+  for (let i = 0; i < argv.length; i++) {
+    let a = argv[i], v;
+    if (a.includes('=')) [a, v] = [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)];
+    const val = () => { const x = v ?? argv[++i]; if (x === undefined) { console.error(M.needVal(a)); process.exit(1); } return x; };
+    if (a === '-p' || a === '--port') o.port = Number(val());
+    else if (a === '-H' || a === '--host') o.host = val();
+    else if (a === '-d' || a === '--data') o.data = path.resolve(val().replace(/^~(?=$|\/)/, os.homedir()));
+    else if (a === '--no-open') o.open = false;
+    else if (a === '-v' || a === '--version') { console.log(pkg.version); process.exit(0); }
+    else if (a === '-h' || a === '--help') { console.log(M.help(pkg.version)); process.exit(0); }
+    else { console.error(M.unknown(a) + '\n'); console.log(M.help(pkg.version)); process.exit(1); }
+  }
+  if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) { console.error(M.badPort); process.exit(1); }
+  return o;
+}
+
+function openBrowser(url) {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
+    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+    : ['xdg-open', [url]];
+  try { spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch {}
+}
+
+const o = parse(process.argv.slice(2));
+const local = ['127.0.0.1', 'localhost', '::1'].includes(o.host);
+const url = `http://${local ? '127.0.0.1' : 'localhost'}:${o.port}/`;
+
+const { createApp } = await import('../server/server.js');
+let app;
+try { app = createApp({ dataDir: o.data, host: o.host }); }
+catch (e) { console.error(M.dbFail(e.message)); process.exit(1); }
+
+app.server.on('error', async e => {
+  if (e.code === 'EADDRINUSE') {
+    try {
+      const r = await fetch(`http://127.0.0.1:${o.port}/api/health`);
+      if ((await r.json()).app === 'guoyuan') { console.log(M.running(url)); if (o.open) openBrowser(url); process.exit(0); }
+    } catch {}
+    console.error(M.busy(o.port));
+  } else console.error(M.startFail(e.message));
+  process.exit(1);
+});
+
+app.server.listen(o.port, o.host, () => {
+  console.log(`\n  🍊 ${M.started(url)}`);
+  if (!local) {
+    const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
+    for (const ip of ips) console.log(`     ${M.lan(`http://${ip}:${o.port}/`)}`);
+    console.log(`     ${M.lanWarn}`);
+  }
+  console.log(`     ${M.data(path.join(o.data, 'guoyuan.db'))}`);
+  console.log(`     ${M.stopHint}\n`);
+  if (o.open) openBrowser(url);
+});
+
+const stop = () => { console.log('\n' + M.stopped); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), 300).unref(); };
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
