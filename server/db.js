@@ -42,8 +42,11 @@ export function openDb(file) {
   return {
     file,
     state() {
+      return { tasks: rows(q.allTasks), bag: rows(q.allBag), cfg: this.cfg() };
+    },
+    cfg() {
       const c = q.getKv.get('cfg');
-      return { tasks: rows(q.allTasks), bag: rows(q.allBag), cfg: c ? JSON.parse(c.v) : null };
+      return c ? JSON.parse(c.v) : null;
     },
     counts: () => ({ ...q.count.get() }),
     // 一批改动在一个事务里写完，要么全成，要么全不成。

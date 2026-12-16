@@ -71,6 +71,18 @@ test('数据重启后还在，并写了当天快照', async () => {
   app.server.close();
 });
 
+test('写入后通知本进程里的订阅者', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-test-'));
+  const app = createApp({ dataDir, log: () => {} });
+  const seen = [];
+  app.onChange(b => seen.push(app.db.cfg()?.verifyCap));
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  try {
+    await post(`http://127.0.0.1:${app.server.address().port}`, { cfg: { verifyCap: 7 } });
+    assert.deepEqual(seen, [7]);
+  } finally { app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); }
+});
+
 test('网页文件能取到，目录穿越被挡住', async () => {
   const { base, stop } = await start();
   try {

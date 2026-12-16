@@ -46,6 +46,16 @@ guoyuan
 
 **语言**：右上角“⋯ → 设置”里可以切换中文和英文。
 
+## macOS 状态栏图标
+
+在 Mac 上启动果园后，状态栏会出现一个图标：空闲时是橘子，进入时段后换成对应的图形（花篮是巡园，苗是深耕，蒲公英是漫想，枝剪是修枝）。点开可以看到还剩多久，并能：
+
+- 点某个时段：打开网页并按默认时长开始；做完的时段只进去看看，不计时
+- 打开果园：回到“林间”
+- 退出果园：停掉整个果园，和在终端里按 `Ctrl+C` 一样
+
+果园停止后图标自动消失。不想要图标就加 `--no-menubar`。菜单的语言跟系统走。
+
 ## 数据存在哪
 
 所有数据都存在你电脑上的 `~/.guoyuan` 文件夹里：
@@ -73,6 +83,7 @@ guoyuan --host 0.0.0.0
 | `--host 0.0.0.0` | 允许局域网里的其他设备访问（默认只有本机） |
 | `--data <文件夹>` | 把数据存到别的地方，比如移动硬盘 |
 | `--no-open` | 启动后不自动打开浏览器 |
+| `--no-menubar` | 不在 macOS 状态栏显示图标 |
 | `--help` | 查看所有选项 |
 
 ## 常见问题
@@ -105,6 +116,10 @@ Your browser opens Orchard at http://127.0.0.1:8765. Press `Ctrl+C` in the termi
 
 The interface is available in English and Chinese. Switch in **⋯ → Settings**.
 
+### macOS menu bar icon
+
+On a Mac, a menu bar icon appears while Orchard is running. It shows an orange when you are idle and changes with the block you are in (basket: Patrol, seedling: Deep work, dandelion: Wander, shears: Prune). From its menu you can start one of today’s blocks with its default length, open Orchard, or quit it (the same as pressing `Ctrl+C`). Use `--no-menubar` to turn it off. The menu follows the system language.
+
 ### How it works
 
 - **Grove**: all your trees. Plant a seed (a research question), then split it into tasks. For each task, Orchard suggests whether to send it to an agent, do it yourself, think more, or split it further, and writes the instructions for the agent. Each tree has **soil**: background, past attempts, terms and data locations that are added to every instruction.
@@ -124,6 +139,7 @@ Everything is stored in `~/.guoyuan`: `guoyuan.db` holds the data, and `snapshot
 | `--host 0.0.0.0` | Allow other devices on your network (default: this computer only). There is no password. |
 | `--data <folder>` | Keep the data somewhere else |
 | `--no-open` | Don't open the browser |
+| `--no-menubar` | No macOS menu bar icon |
 
 ## License
 

@@ -350,8 +350,16 @@ function setView(v,id){
 }
 function route(){
   const h=location.hash.slice(1);
+  if(h.startsWith('today/start/')){enterBlock(h.slice(12));return}
   if(h.startsWith('tree-')&&T.has(h.slice(5))){sel=sel&&rootOf(sel)===h.slice(5)?sel:h.slice(5);setView('tend',h.slice(5))}
   else setView(h==='today'||h==='stats'?h:'garden');
+}
+/* 状态栏图标点了某个时段（#today/start/<id>）。先把网址换回 #today，刷新或后退时不会再开始一次。 */
+function enterBlock(id){
+  history.replaceState(null,'','#today');setView('today');
+  const b=blk(id);if(mode!=='srv'||!b||focusB===id)return;
+  if(focusB){const m=stopTask();if(m)toast(tt('记了 {0}',fmtMin(m)))}
+  startFocus(id,b.done?0:cfg.durs[b.type]);
 }
 window.addEventListener('hashchange',()=>{if(!loaded)return;const h=view==='tend'&&cur?'#tree-'+cur:'#'+view;if(location.hash!==h)route()});
 function renderAll(){

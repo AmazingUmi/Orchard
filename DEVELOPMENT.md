@@ -19,11 +19,16 @@ server/db.js        SQLite 存储（tasks / bag / kv 三张表，PRAGMA user_ver
 server/snapshot.js  每日 JSON 快照
 web/index.html      页面骨架
 web/style.css       样式
+mac/menubar.js      macOS 状态栏图标：算菜单内容、启动子进程、处理点击
+mac/statusitem.jxa.js  状态栏图标的显示部分（系统自带的 osascript 运行，不用编译）
+mac/icons/          状态栏图标，18×18 单色 SVG
 web/i18n.js         界面语言：tt('中文原文', ...参数) 查英文表，查不到就显示中文
 web/api.js          调后端接口
 web/app.js          界面
-test/               服务端测试
+test/               服务端和状态栏菜单的测试
 ```
+
+状态栏菜单里的时段规则（默认四段、同类编号）和 `web/app.js` 的 `plan`、`bname` 是两份，改一边要改另一边。点时段会打开 `#today/start/<时段 id>`，开始时段的逻辑只在网页里。
 
 ## 接口
 

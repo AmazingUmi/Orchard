@@ -20,6 +20,7 @@ const M = ZH ? {
   data: f => `数据：${f}`,
   stopHint: '按 Ctrl+C 停止',
   stopped: '果园已停止',
+  menubarFail: m => `状态栏图标没能启动：${m}`,
   help: v => `果园 ${v}
 
 用法：guoyuan [选项]
@@ -29,6 +30,7 @@ const M = ZH ? {
                       想让手机等局域网设备访问，用 --host 0.0.0.0
   -d, --data <目录>   数据目录，默认 ~/.guoyuan（也可用环境变量 GUOYUAN_DATA）
       --no-open       启动后不自动打开浏览器
+      --no-menubar    不在 macOS 状态栏显示图标
   -v, --version       显示版本
   -h, --help          显示这段说明
 `
@@ -47,6 +49,7 @@ const M = ZH ? {
   data: f => `Data: ${f}`,
   stopHint: 'Press Ctrl+C to stop',
   stopped: 'Orchard stopped',
+  menubarFail: m => `The menu bar icon failed to start: ${m}`,
   help: v => `Orchard (果园) ${v}
 
 Usage: guoyuan [options]
@@ -56,6 +59,7 @@ Usage: guoyuan [options]
                       Use --host 0.0.0.0 to open it from a phone on your network
   -d, --data <dir>    Data folder, default ~/.guoyuan (or set GUOYUAN_DATA)
       --no-open       Don't open the browser after starting
+      --no-menubar    Don't show the macOS menu bar icon
   -v, --version       Show the version
   -h, --help          Show this help
 `
@@ -77,7 +81,7 @@ const { spawn } = await import('node:child_process');
 
 
 function parse(argv) {
-  const o = { port: 8765, host: '127.0.0.1', data: process.env.GUOYUAN_DATA || path.join(os.homedir(), '.guoyuan'), open: true };
+  const o = { port: 8765, host: '127.0.0.1', data: process.env.GUOYUAN_DATA || path.join(os.homedir(), '.guoyuan'), open: true, menubar: true };
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i], v;
     if (a.includes('=')) [a, v] = [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)];
@@ -86,6 +90,7 @@ function parse(argv) {
     else if (a === '-H' || a === '--host') o.host = val();
     else if (a === '-d' || a === '--data') o.data = path.resolve(val().replace(/^~(?=$|\/)/, os.homedir()));
     else if (a === '--no-open') o.open = false;
+    else if (a === '--no-menubar') o.menubar = false;
     else if (a === '-v' || a === '--version') { console.log(pkg.version); process.exit(0); }
     else if (a === '-h' || a === '--help') { console.log(M.help(pkg.version)); process.exit(0); }
     else { console.error(M.unknown(a) + '\n'); console.log(M.help(pkg.version)); process.exit(1); }
@@ -121,7 +126,8 @@ app.server.on('error', async e => {
   process.exit(1);
 });
 
-app.server.listen(o.port, o.host, () => {
+let menubar = null;
+app.server.listen(o.port, o.host, async () => {
   console.log(`\n  🍊 ${M.started(url)}`);
   if (!local) {
     const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
@@ -131,8 +137,13 @@ app.server.listen(o.port, o.host, () => {
   console.log(`     ${M.data(path.join(o.data, 'guoyuan.db'))}`);
   console.log(`     ${M.stopHint}\n`);
   if (o.open) openBrowser(url);
+  if (o.menubar && process.platform === 'darwin') {
+    const { startMenubar } = await import('../mac/menubar.js');
+    menubar = startMenubar({ getCfg: app.db.cfg, zh: ZH, url, open: openBrowser, onQuit: () => stop(), onError: m => console.error(M.menubarFail(m)) });
+    app.onChange(b => { if (b.cfg) menubar.update(); });
+  }
 });
 
-const stop = () => { console.log('\n' + M.stopped); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), 300).unref(); };
+const stop = () => { console.log('\n' + M.stopped); menubar?.stop(); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), 300).unref(); };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

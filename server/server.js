@@ -15,6 +15,7 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
   const db = openDb(path.join(dataDir, 'guoyuan.db'));
   const snap = snapshots ? startSnapshots(db, path.join(dataDir, 'snapshots'), { log }) : null;
   const clients = new Set();
+  const listeners = new Set(); // 本进程里想知道“数据变了”的地方（状态栏图标）
   const localOnly = LOCAL.has(host);
 
   const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
@@ -54,6 +55,7 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
       catch (e) { return send(res, e.code === 413 ? 413 : 400, { error: e.code === 413 ? 'too large' : 'bad batch' }); }
       db.apply(b);
       broadcast(b);
+      for (const fn of listeners) fn(b);
       snap?.ensure();
       return send(res, 200, { ok: true });
     }
@@ -91,5 +93,5 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
   });
 
   server.on('close', () => { snap?.stop(); for (const c of clients) c.end(); db.close(); });
-  return { server, db };
+  return { server, db, onChange: fn => { listeners.add(fn); } };
 }
