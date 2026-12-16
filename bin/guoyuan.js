@@ -20,6 +20,8 @@ const M = ZH ? {
   data: f => `数据：${f}`,
   stopHint: '按 Ctrl+C 停止',
   stopped: '果园已停止',
+  bgHint: (pid, icon) => `在后台运行，可以关掉终端了。退出：${icon ? '点状态栏图标里的“退出果园”，或' : ''}运行 kill ${pid}`,
+  log: f => `日志：${f}`,
   menubarFail: m => `状态栏图标没能启动：${m}`,
   help: v => `果园 ${v}
 
@@ -29,6 +31,7 @@ const M = ZH ? {
   -H, --host <地址>   监听的地址，默认 127.0.0.1（只有本机能打开）
                       想让手机等局域网设备访问，用 --host 0.0.0.0
   -d, --data <目录>   数据目录，默认 ~/.guoyuan（也可用环境变量 GUOYUAN_DATA）
+      --background    在后台运行，关掉终端也不退出
       --no-open       启动后不自动打开浏览器
       --no-menubar    不在 macOS 状态栏显示图标
   -v, --version       显示版本
@@ -49,6 +52,8 @@ const M = ZH ? {
   data: f => `Data: ${f}`,
   stopHint: 'Press Ctrl+C to stop',
   stopped: 'Orchard stopped',
+  bgHint: (pid, icon) => `Running in the background; you can close the terminal. To quit: ${icon ? 'use Quit Orchard in the menu bar, or ' : ''}run kill ${pid}`,
+  log: f => `Log: ${f}`,
   menubarFail: m => `The menu bar icon failed to start: ${m}`,
   help: v => `Orchard (果园) ${v}
 
@@ -58,6 +63,7 @@ Usage: guoyuan [options]
   -H, --host <addr>   Address to listen on, default 127.0.0.1 (this computer only)
                       Use --host 0.0.0.0 to open it from a phone on your network
   -d, --data <dir>    Data folder, default ~/.guoyuan (or set GUOYUAN_DATA)
+      --background    Keep running after the terminal is closed
       --no-open       Don't open the browser after starting
       --no-menubar    Don't show the macOS menu bar icon
   -v, --version       Show the version
@@ -78,10 +84,15 @@ const pkg = createRequire(import.meta.url)('../package.json');
 const os = await import('node:os');
 const path = await import('node:path');
 const { spawn } = await import('node:child_process');
+const fs = await import('node:fs');
+const { fileURLToPath } = await import('node:url');
 
+// 带着这个环境变量的是 --background 派生出来的后台进程。
+const isBackground = process.env.GUOYUAN_BACKGROUND === '1';
+delete process.env.GUOYUAN_BACKGROUND;
 
 function parse(argv) {
-  const o = { port: 8765, host: '127.0.0.1', data: process.env.GUOYUAN_DATA || path.join(os.homedir(), '.guoyuan'), open: true, menubar: true };
+  const o = { port: 8765, host: '127.0.0.1', data: process.env.GUOYUAN_DATA || path.join(os.homedir(), '.guoyuan'), open: true, menubar: true, background: false };
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i], v;
     if (a.includes('=')) [a, v] = [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)];
@@ -89,6 +100,7 @@ function parse(argv) {
     if (a === '-p' || a === '--port') o.port = Number(val());
     else if (a === '-H' || a === '--host') o.host = val();
     else if (a === '-d' || a === '--data') o.data = path.resolve(val().replace(/^~(?=$|\/)/, os.homedir()));
+    else if (a === '--background') o.background = true;
     else if (a === '--no-open') o.open = false;
     else if (a === '--no-menubar') o.menubar = false;
     else if (a === '-v' || a === '--version') { console.log(pkg.version); process.exit(0); }
@@ -106,7 +118,40 @@ function openBrowser(url) {
   try { spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch {}
 }
 
+// 脱离终端另起一个果园进程，输出写进日志；等它启动成功或失败，把它说的话转给终端。
+function startInBackground(dataDir) {
+  const log = path.join(dataDir, 'guoyuan.log');
+  let fd, from;
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fd = fs.openSync(log, 'a');
+    from = fs.fstatSync(fd).size;
+  } catch (e) { console.error(M.dbFail(e.message)); process.exit(1); }
+  const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+    detached: true, windowsHide: true, stdio: ['ignore', fd, fd, 'ipc'],
+    env: { ...process.env, GUOYUAN_BACKGROUND: '1' }
+  });
+  const relay = () => fs.readFileSync(log).subarray(from).toString();
+  return new Promise(() => {
+    child.on('message', () => {
+      process.stdout.write(relay());
+      console.log(`     ${M.log(log)}\n`);
+      child.disconnect();
+      child.unref();
+      process.exit(0);
+    });
+    child.on('error', e => { console.error(M.startFail(e.message)); process.exit(1); });
+    child.on('exit', (code, signal) => {
+      const said = relay();
+      if (said) (code ? process.stderr : process.stdout).write(said);
+      else console.error(M.startFail(signal || `exit ${code}`));
+      process.exit(code ?? 1);
+    });
+  });
+}
+
 const o = parse(process.argv.slice(2));
+if (o.background && !isBackground) await startInBackground(o.data);
 const local = ['127.0.0.1', 'localhost', '::1'].includes(o.host);
 const url = `http://${local ? '127.0.0.1' : 'localhost'}:${o.port}/`;
 
@@ -135,13 +180,15 @@ app.server.listen(o.port, o.host, async () => {
     console.log(`     ${M.lanWarn}`);
   }
   console.log(`     ${M.data(path.join(o.data, 'guoyuan.db'))}`);
-  console.log(`     ${M.stopHint}\n`);
+  const icon = o.menubar && process.platform === 'darwin';
+  console.log(`     ${isBackground ? M.bgHint(process.pid, icon) : M.stopHint}\n`);
   if (o.open) openBrowser(url);
-  if (o.menubar && process.platform === 'darwin') {
+  if (icon) {
     const { startMenubar } = await import('../mac/menubar.js');
     menubar = startMenubar({ getCfg: app.db.cfg, zh: ZH, url, open: openBrowser, onQuit: () => stop(), onError: m => console.error(M.menubarFail(m)) });
     app.onChange(b => { if (b.cfg) menubar.update(); });
   }
+  if (isBackground) process.send?.('ready', () => {});
 });
 
 const stop = () => { console.log('\n' + M.stopped); menubar?.stop(); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), 300).unref(); };

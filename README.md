@@ -27,6 +27,14 @@ npm install -g @amazingumi/guoyuan
 guoyuan
 ```
 
+默认情况下，关掉终端果园也会跟着退出。想让它留在后台：
+
+```
+guoyuan --background
+```
+
+这样启动后可以直接关掉终端。要退出时，点状态栏图标里的“退出果园”，或运行启动时提示的 `kill` 命令。重启电脑后需要重新运行一次。
+
 ## 怎么用
 
 **林间**：你所有的树都在这里。点“播下新种子”写下一个研究问题。想清楚以后勾上“目标清楚”再播种，然后往下拆任务：
@@ -82,6 +90,7 @@ guoyuan --host 0.0.0.0
 | `--port 8766` | 换一个端口（默认 8765） |
 | `--host 0.0.0.0` | 允许局域网里的其他设备访问（默认只有本机） |
 | `--data <文件夹>` | 把数据存到别的地方，比如移动硬盘 |
+| `--background` | 在后台运行，关掉终端也不退出。日志在数据文件夹的 `guoyuan.log` |
 | `--no-open` | 启动后不自动打开浏览器 |
 | `--no-menubar` | 不在 macOS 状态栏显示图标 |
 | `--help` | 查看所有选项 |
@@ -114,6 +123,8 @@ npx @amazingumi/guoyuan
 
 Your browser opens Orchard at http://127.0.0.1:8765. Press `Ctrl+C` in the terminal to stop it. To install it as a command: `npm install -g @amazingumi/guoyuan`, then run `guoyuan`.
 
+Closing the terminal also stops Orchard. To keep it running, start it with `guoyuan --background`; quit it from the menu bar icon or with the `kill` command it prints.
+
 The interface is available in English and Chinese. Switch in **⋯ → Settings**.
 
 ### macOS menu bar icon
@@ -138,6 +149,7 @@ Everything is stored in `~/.guoyuan`: `guoyuan.db` holds the data, and `snapshot
 | `--port 8766` | Use another port (default 8765) |
 | `--host 0.0.0.0` | Allow other devices on your network (default: this computer only). There is no password. |
 | `--data <folder>` | Keep the data somewhere else |
+| `--background` | Keep running after the terminal is closed. Output goes to `guoyuan.log` in the data folder |
 | `--no-open` | Don't open the browser |
 | `--no-menubar` | No macOS menu bar icon |
 
