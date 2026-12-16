@@ -47,5 +47,4 @@ test/               服务端和状态栏菜单的测试
 ## 发布
 
 1. 改 `package.json` 里的 `version`
-2. 删掉 `"private": true`（只在第一次发布前需要）
-3. `npm publish`，会先自动跑 `npm test`
+2. `npm publish`，会先自动跑 `npm test`
