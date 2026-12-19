@@ -93,3 +93,21 @@ test('网页文件能取到，目录穿越被挡住', async () => {
     assert.notEqual((await fetch(base + '/%2e%2e/package.json')).status, 200);
   } finally { await stop(); }
 });
+
+test('落后版本的整批写入被拒绝，重读后可以保存', async () => {
+  const { base, stop } = await start();
+  try {
+    const header = 'X-Orchard-Revision';
+    const before = (await fetch(base + '/api/state')).headers.get(header);
+    assert.ok(before);
+    const saved = await post(base, { tasks: { r: { title: '课题' } } }, { [header]: before });
+    const revision = saved.headers.get(header);
+    assert.notEqual(revision, before);
+    const stale = await post(base, { del: ['r'], cfg: { verifyCap: 8 } }, { [header]: before });
+    assert.equal(stale.status, 409);
+    const fresh = await fetch(base + '/api/state');
+    assert.equal(fresh.headers.get(header), revision);
+    assert.deepEqual(await fresh.json(), { tasks: { r: { title: '课题' } }, bag: {}, cfg: null });
+    assert.equal((await post(base, { cfg: { verifyCap: 8 } }, { [header]: revision })).status, 200);
+  } finally { await stop(); }
+});

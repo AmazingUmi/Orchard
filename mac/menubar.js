@@ -26,22 +26,28 @@ const TEXT = {
 export function menuModel(cfg, { zh = true, now = new Date() } = {}) {
   const t = TEXT[zh ? 'zh' : 'en'];
   const today = now.toLocaleDateString('sv-SE');
-  const saved = cfg?.plans?.[today];
-  const plan = Array.isArray(saved)
-    ? saved.filter(b => b && TYPES.includes(b.type) && typeof b.id === 'string' && ID_RE.test(b.id))
-    : TYPES.map((type, i) => ({ id: 'p' + (i + 1), type }));
+  const planFor = day => {
+    const saved = cfg?.plans?.[day];
+    return Array.isArray(saved)
+      ? saved.filter(b => b && TYPES.includes(b.type) && typeof b.id === 'string' && ID_RE.test(b.id))
+      : TYPES.map((type, i) => ({ id: 'p' + (i + 1), type }));
+  };
+  const plan = planFor(today);
 
-  const label = b => {
-    const same = plan.filter(x => x.type === b.type);
+  const label = (b, blocks = plan) => {
+    const same = blocks.filter(x => x.type === b.type);
     return same.length < 2 ? t.names[b.type] : `${t.names[b.type]} · ${t.nth(same.indexOf(b))}`;
   };
 
-  const focus = cfg?.focus?.day === today ? cfg.focus : null;
-  const cur = focus ? plan.find(b => b.id === focus.id) : null;
+  // 跨午夜继续显示原时段，今天同 ID 的菜单项仍可独立启动。
+  const focus = cfg?.focus;
+  const carry = focus?.day < today && focus.start && (focus.end || focus.start + 4 * 36e5) > now.getTime();
+  const activePlan = carry ? planFor(focus.day) : plan;
+  const cur = focus?.day === today || carry ? activePlan.find(b => b.id === focus.id) : null;
   let header = t.idle;
   if (cur) {
     const left = focus.end ? Math.ceil((focus.end - now.getTime()) / 6e4) : null;
-    header = `${t.now(label(cur))} · ${left === null ? t.untimed : left > 0 ? t.left(left) : t.over}`;
+    header = `${t.now(label(cur, activePlan))} · ${left === null ? t.untimed : left > 0 ? t.left(left) : t.over}`;
   }
 
   return {

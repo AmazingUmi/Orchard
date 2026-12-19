@@ -37,3 +37,13 @@ test('点击结果换成网址，认不出来的忽略', () => {
   assert.equal(linkFor('start ../x', u), null);
   assert.equal(linkFor('nope', u), null);
 });
+
+test('跨午夜沿用昨天的时段，今天同名项不会被标成已启动', () => {
+  const start = new Date(2026, 4, 20, 23, 40);
+  const cfg = { focus: { day, id: 'p2', start: +start, end: +start + 120 * 60000 } };
+  const active = menuModel(cfg, { now: new Date(2026, 4, 21, 0, 5) });
+  assert.equal(active.icon, 'deep');
+  assert.match(active.header, /95 分钟/);
+  assert.ok(active.items.every(item => !item.current));
+  assert.equal(menuModel(cfg, { now: new Date(2026, 4, 21, 1, 40) }).icon, 'idle');
+});

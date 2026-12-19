@@ -9,6 +9,7 @@
 --rough:255px 18px 225px 18px/18px 225px 18px 255px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .4 0 0 0 0 .3 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");color:var(--ink);font:16px/1.6 "LXGW WenKai Screen","Kaiti SC","STKaiti","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
 button,input,textarea{font:inherit;color:inherit}
@@ -164,7 +165,7 @@ svg.tree .lbl{font-size:11px;fill:var(--mute)}
 .car.none{visibility:hidden}
 .row .kd{margin-top:2px}
 .t{flex:1;padding:3px 2px;outline:0;min-height:30px;word-break:break-word}
-.t:empty::before{content:"写下任务…";color:var(--mute)}
+.t:empty::before{content:attr(data-placeholder);color:var(--mute)}
 .row.root>.t{font-size:18px;font-weight:600}
 .row.done>.t{color:var(--mute);text-decoration:line-through;text-decoration-color:var(--line)}
 .meta{flex:none;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);padding-top:8px}
@@ -254,6 +255,11 @@ svg.tree .lbl{font-size:11px;fill:var(--mute)}
 .sg{margin:10px 0 6px}
 .sg h4{margin:0 8px 4px;font-size:16px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .sg h4 small{font-weight:normal;color:var(--mute);font-size:13px}
+.inflight>summary,.sent-copy>summary{cursor:pointer;color:var(--kp);padding:8px;font-size:16px}
+.sent-copy{margin-top:12px}
+.inflight[open]>summary{margin-bottom:4px}
+.it .ac{flex-wrap:wrap}
+#ov-preview{color:var(--ink);background:var(--field);padding:12px;border-radius:10px}
 .meter{display:flex;align-items:center;gap:10px;margin:12px 10px 4px;font-size:14px;color:var(--mute);flex-wrap:wrap}
 .meter b{flex:1;min-width:80px;max-width:220px;height:7px;border-radius:6px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;background:var(--kp);border-radius:6px}
@@ -444,6 +450,7 @@ svg.tree .dirt{fill:#8a6a4c;transform-box:fill-box;animation:spark .7s ease-out 
 /* overlay & toast */
 .ov{position:fixed;inset:0;background:light-dark(#2b332955,#000a);display:none;place-items:center;padding:16px;z-index:20}
 .ov.on{display:grid}
+#conflict{z-index:35}
 .dlg{background:var(--paper);border-radius:22px;box-shadow:var(--sh);width:min(560px,100%);max-height:90vh;overflow:auto;padding:22px;border:1.5px solid var(--pen)}
 .dlg h2{margin:0 0 6px;font-size:22px}
 .dlg p{margin:0 0 12px;color:var(--mute);font-size:14px}
@@ -465,6 +472,12 @@ svg.tree .dirt{fill:#8a6a4c;transform-box:fill-box;animation:spark .7s ease-out 
   .brand small{display:none}
   .plots{grid-template-columns:minmax(0,1fr)}
   .bh{flex-wrap:nowrap;gap:8px}.tm{width:44px}.bt{min-width:0}
+  .blk .bh{display:grid;grid-template-columns:24px auto minmax(0,1fr) auto;padding:10px 12px}
+  .blk .tm{width:auto}
+  .blk.done .tm{grid-column:span 2}
+  .blk.done .bico{display:none}
+  .blk .mvs{grid-column:1 / span 3}
+  .blk .bh>.mini{grid-column:4;justify-self:end}
   .th{flex-wrap:nowrap}.th h2{font-size:26px}.basket svg{width:56px;height:42px}
   .it .tx{min-width:0;flex:1 1 calc(100% - 40px)}.it .ac{margin-left:36px}
 }

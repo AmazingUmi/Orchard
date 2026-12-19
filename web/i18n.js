@@ -7,6 +7,16 @@ const LANG = (() => {
 function setLang(l) { try { localStorage.setItem('guoyuan.lang', l); } catch (e) {} }
 
 const EN = {
+'重试':'Retry','连不上果园服务，请重试':'Can’t reach Orchard. Please try again.','正在同步…':'Syncing…',
+'查看冲突草稿':'View conflicting drafts','有改动需要核对':'Check conflicting edits','本地草稿':'Local drafts',
+'另一端修改或删除了相同内容。冲突处保留了服务端版本。下面是本页的本地草稿，请复制需要保留的内容。':'Another device changed or removed the same data. The server version was kept for conflicts. Copy any edits you want to keep from your local drafts below.',
+'还有改动未确认，暂不切换语言':'Some changes are still pending. Language kept unchanged.',
+'已保留这条记录，需要删除请点“砍掉”':'Entry kept. Use Cut to remove it.',
+'上级任务已删除，无法撤销':'The parent was removed. Unable to undo.',
+'定位到树上':'Show in tree','新增子任务':'Add a subtask','继续拆分':'Split further','继续自己做':'Resume myself',
+'收到结果，待检验':'Result received · review next','上次派发的指令':'Last instructions sent',
+'确认导入':'Confirm import','将新增 {0} 个任务、{1} 颗袋里的种子，跳过 {2} 个重复项。':'Add {0} tasks and {1} bag items. Skip {2} duplicates. ',
+'设置将被替换。':'Settings will be replaced. ','当前计时将结算，并采用备份中的时段。':'The current timer will be logged and the backed-up block restored.',
 // 林间 · 树
 '林间':'Grove','一棵树':'Tree','朝夕':'Day','四时':'Seasons','果园':'Orchard','果':'Orchard',
 '交给 agent':'Hand to an agent','自己做':'Do it yourself','先想清楚':'Think it through first','继续拆':'Split further',

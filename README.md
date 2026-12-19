@@ -48,7 +48,11 @@ guoyuan --background
 
 **朝夕**：把一天排成几段：巡园（验收、处理返工、派发）、深耕（专注做自己的事）、漫想（想还没想清楚的问题）、修枝（整理种子袋、安排明天）。每段可以计时。
 
-**四时**：按今天、本周、本月看收获了多少果子，派出去多少，返工多少。
+- 巡园的“在路上”列出等待 agent 返回的任务。点开可查看上次成功复制派发的指令。拿到结果后点“收到结果，待检验”，再选择通过或返工。复制失败会保留原状态，手动复制后可自行改成“进行中”。
+- 修枝时点“定位到树上”展开对应任务，或点“继续拆分”直接添加子任务。
+- 深耕中完成、搁置或移走正在做的任务会自动停止该任务的计时。跨过午夜的时段仍属于开始当天，统计工时按实际日期计算。
+
+**四时**：按今天、本周、本月看收获了多少果子，派出去多少，返工多少。只统计通过的叶子任务，避免分支与子任务重复计果。查看全部收获时，跨度超过 24 个月的图表按年汇总。
 
 **种子袋**：右上角的小袋子，或者按 `Alt+S`。突然想到什么，先丢进去，修枝的时候再整理。
 
@@ -71,7 +75,9 @@ guoyuan --background
 - `guoyuan.db`：果园的全部数据
 - `snapshots/`：每天自动留一份备份，保留最近 30 天
 
-想手动备份，可以在“⋯ → 备份与导入”里点“下载文件”。恢复时点“从文件导入”，选一份备份文件（自动快照也可以）。导入只会补上缺的内容，不会删掉现有的树。
+想手动备份，可以在“⋯ → 备份与导入”里点“下载文件”。恢复时点“从文件导入”，选一份备份文件（自动快照也可以），核对预览后点“确认导入”。树和种子袋只补上缺的内容。备份中的设置和活动时段会替换当前配置。
+
+多个标签页或设备同时改动同一字段时，果园保留服务端版本并提示核对草稿。可在原标签页“⋯ → 查看冲突草稿”找回本地修改。草稿只留在该标签页会话中，关闭前请复制需要保留的内容。
 
 换电脑时，把整个 `~/.guoyuan` 文件夹拷过去就行。
 
@@ -135,12 +141,15 @@ On a Mac, a menu bar icon appears while Orchard is running. It shows an orange w
 
 - **Grove**: all your trees. Plant a seed (a research question), then split it into tasks. For each task, Orchard suggests whether to send it to an agent, do it yourself, think more, or split it further, and writes the instructions for the agent. Each tree has **soil**: background, past attempts, terms and data locations that are added to every instruction.
 - **Day**: plan your day in blocks: Patrol (review and send), Deep work, Wander and Prune, each with an optional timer.
+- In Patrol, open **Out with agents** to check the last instructions and mark results ready for review. In Prune, **Show in tree** locates a task and **Split further** adds a subtask.
 - **Seasons**: what you harvested today, this week and this month.
 - **Seed bag** (`Alt+S`): capture ideas quickly and sort them later.
 
 ### Your data
 
 Everything is stored in `~/.guoyuan`: `guoyuan.db` holds the data, and `snapshots/` keeps a daily backup for 30 days. You can also download a backup file from **⋯ → Backup & import** and import it again later. To move to another computer, copy the whole `~/.guoyuan` folder.
+
+Review the import preview before confirming. Imports add missing items and restore settings and the active block. If edits conflict across devices, the server value is kept. Copy any local edits you need from **⋯ → View conflicting drafts** before closing that tab.
 
 ### Options
 

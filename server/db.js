@@ -4,6 +4,7 @@
 //   kv     其他零散数据，目前只有设置 cfg
 // 每行的内容是一段 JSON，前端怎么存就怎么还给前端，服务端不解释字段含义。
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -38,11 +39,18 @@ export function openDb(file) {
     count: db.prepare('SELECT (SELECT COUNT(*) FROM tasks) AS tasks, (SELECT COUNT(*) FROM bag) AS bag')
   };
   const rows = stmt => Object.fromEntries(stmt.all().map(r => [r.id, JSON.parse(r.data)]));
+  const revision = () => q.getKv.get('revision')?.v || '0';
 
   return {
     file,
     state() {
       return { tasks: rows(q.allTasks), bag: rows(q.allBag), cfg: this.cfg() };
+    },
+    snapshot() {
+      // 同一次读取的版本和数据必须一致，包括多个服务共用数据目录的情况。
+      db.exec('BEGIN');
+      try { return { revision: revision(), state: this.state() }; }
+      finally { db.exec('COMMIT'); }
     },
     cfg() {
       const c = q.getKv.get('cfg');
@@ -50,15 +58,22 @@ export function openDb(file) {
     },
     counts: () => ({ ...q.count.get() }),
     // 一批改动在一个事务里写完，要么全成，要么全不成。
-    apply(b) {
-      db.exec('BEGIN');
+    apply(b, expected) {
+      db.exec('BEGIN IMMEDIATE');
       try {
+        if (expected !== undefined && expected !== revision()) {
+          db.exec('ROLLBACK');
+          return null;
+        }
         for (const [id, t] of Object.entries(b.tasks || {})) q.putTask.run(id, JSON.stringify(t), +t.updated || Date.now());
         for (const id of b.del || []) q.delTask.run(id);
         for (const [id, it] of Object.entries(b.bag || {})) q.putBag.run(id, JSON.stringify(it), +it.created || Date.now());
         for (const id of b.delBag || []) q.delBag.run(id);
         if (b.cfg) q.putKv.run('cfg', JSON.stringify(b.cfg));
+        const next = randomUUID();
+        q.putKv.run('revision', next);
         db.exec('COMMIT');
+        return next;
       } catch (e) { db.exec('ROLLBACK'); throw e; }
     },
     // 与前端“备份与导入”同一种格式，可以直接导回去。

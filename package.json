@@ -17,6 +17,7 @@
     "start": "node bin/guoyuan.js",
     "dev": "node bin/guoyuan.js --data ./.data",
     "test": "node --test",
+    "test:web": "node --test qa/browser.mjs",
     "prepublishOnly": "npm test"
   },
   "engines": {

@@ -21,7 +21,7 @@
 </defs></svg>
 
 <div class="app">
-<gy-header>
+<gy-header inert>
   <div class="brand">
     <svg viewBox="0 0 40 40" aria-hidden="true"><g filter="url(#ink)"><circle cx="20" cy="23" r="12.5" fill="#ee9450" stroke="#bf6a2b" stroke-width="1.6"/><path d="M13.5 19.5q2.5-4 7-4" stroke="#fff" stroke-opacity=".75" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M20 11c0-2.6.8-4.6 2.4-6" stroke="#6b4c33" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M21 9.5c1.6-3.6 5.6-5.2 9.6-4-1.4 3.8-5.4 5.4-9.6 4z" fill="#94cb7f" stroke="#5d9a52" stroke-width="1.2"/></g></svg>
     <b>果</b>
@@ -41,6 +41,7 @@
     <div class="menu" id="menu" hidden>
       <button id="b-set">设置</button>
       <button id="b-backup">备份与导入</button>
+      <button id="b-conflict" hidden>查看冲突草稿</button>
       <p class="sync" id="sync"><i></i><span>正在载入</span></p>
     </div>
   </div>
@@ -58,13 +59,23 @@
     <h2 id="ov-h">备份与导入</h2>
     <p>果园的数据存在本机的果园服务里，服务每天也会自动留一份快照。想自己另存一份，就点“下载文件”。下面是整座果园的数据，包括树、任务、种子袋和设置；要恢复时，点“从文件导入”选备份文件，或把备份粘贴进来再点“导入”。导入只补上缺的部分，已经有的不会重复，也不会删掉现有的树；设置会换成备份里的。</p>
     <textarea id="ov-t" spellcheck="false" aria-label="备份数据"></textarea>
+    <p id="ov-preview" hidden></p>
     <div class="acts">
       <button class="btn" id="ov-x">关闭</button>
       <button class="btn" id="ov-f">从文件导入</button><input type="file" id="ov-fi" accept=".json,application/json,text/plain" hidden>
       <button class="btn" id="ov-i">导入</button>
+      <button class="btn pri" id="ov-confirm" hidden>确认导入</button>
       <button class="btn" id="ov-c">复制</button>
       <button class="btn pri" id="ov-d">下载文件</button>
     </div>
+  </div>
+</div>
+<div class="ov" id="conflict" role="dialog" aria-modal="true" aria-labelledby="conflict-h">
+  <div class="dlg">
+    <h2 id="conflict-h">有改动需要核对</h2>
+    <p>另一端修改或删除了相同内容。冲突处保留了服务端版本。下面是本页的本地草稿，请复制需要保留的内容。</p>
+    <textarea id="drafts" readonly aria-label="本地草稿"></textarea>
+    <div class="acts"><button class="btn" id="conflict-x">关闭</button></div>
   </div>
 </div>
 <div class="ov" id="mig" role="dialog" aria-modal="true" aria-labelledby="mig-h">
@@ -100,6 +111,6 @@
 
 <script src="i18n.js"></script>
 <script src="api.js"></script>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

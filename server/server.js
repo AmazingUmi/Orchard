@@ -43,7 +43,10 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
 
   async function api(req, res, p) {
     if (p === '/api/health') return send(res, 200, { app: 'guoyuan', ok: true });
-    if (p === '/api/state' && req.method === 'GET') return send(res, 200, db.state());
+    if (p === '/api/state' && req.method === 'GET') {
+      const { revision, state } = db.snapshot();
+      return send(res, 200, state, undefined, { 'X-Orchard-Revision': revision });
+    }
     if (p === '/api/backup' && req.method === 'GET') {
       const d = new Date().toLocaleDateString('sv-SE').replaceAll('-', '');
       return send(res, 200, JSON.stringify(db.backup(), null, 1), 'application/json; charset=utf-8', { 'Content-Disposition': `attachment; filename="orchard-backup-${d}.json"` });
@@ -53,11 +56,12 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
       let b;
       try { b = cleanBatch(JSON.parse(await readBody(req))); }
       catch (e) { return send(res, e.code === 413 ? 413 : 400, { error: e.code === 413 ? 'too large' : 'bad batch' }); }
-      db.apply(b);
+      const revision = db.apply(b, req.headers['x-orchard-revision']);
+      if (revision === null) return send(res, 409, { error: 'state changed' });
       broadcast(b);
       for (const fn of listeners) fn(b);
       snap?.ensure();
-      return send(res, 200, { ok: true });
+      return send(res, 200, { ok: true }, undefined, { 'X-Orchard-Revision': revision });
     }
     if (p === '/api/events' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
