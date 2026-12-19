@@ -111,3 +111,28 @@ test('落后版本的整批写入被拒绝，重读后可以保存', async () =>
     assert.equal((await post(base, { cfg: { verifyCap: 8 } }, { [header]: revision })).status, 200);
   } finally { await stop(); }
 });
+
+test('同步核对版本时只在数据改变后返回完整快照，无版本读取仍兼容', async () => {
+  const { base, stop } = await start();
+  try {
+    const header = 'X-Orchard-Revision';
+    const read = revision => fetch(base + '/api/state', { headers: revision ? { [header]: revision } : {} });
+    const first = await read();
+    const initial = first.headers.get(header);
+    assert.equal(first.status, 200);
+    assert.deepEqual((await first.json()).tasks, {});
+    const unchanged = await read(initial);
+    assert.equal(unchanged.status, 204);
+    assert.equal(unchanged.headers.get(header), initial);
+    assert.equal(await unchanged.text(), '');
+
+    const saved = await post(base, { tasks: { t: { title: '新数据' } } });
+    const revision = saved.headers.get(header);
+    const changed = await read(initial);
+    assert.equal(changed.status, 200);
+    assert.equal(changed.headers.get(header), revision);
+    assert.equal((await changed.json()).tasks.t.title, '新数据');
+    assert.equal((await read(revision)).status, 204);
+    assert.equal((await (await read()).json()).tasks.t.title, '新数据');
+  } finally { await stop(); }
+});

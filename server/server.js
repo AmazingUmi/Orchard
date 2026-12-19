@@ -44,8 +44,8 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
   async function api(req, res, p) {
     if (p === '/api/health') return send(res, 200, { app: 'guoyuan', ok: true });
     if (p === '/api/state' && req.method === 'GET') {
-      const { revision, state } = db.snapshot();
-      return send(res, 200, state, undefined, { 'X-Orchard-Revision': revision });
+      const { revision, state } = db.snapshot(req.headers['x-orchard-revision']);
+      return send(res, state === null ? 204 : 200, state ?? '', undefined, { 'X-Orchard-Revision': revision });
     }
     if (p === '/api/backup' && req.method === 'GET') {
       const d = new Date().toLocaleDateString('sv-SE').replaceAll('-', '');

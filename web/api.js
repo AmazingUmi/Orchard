@@ -5,7 +5,9 @@ window.GY = (() => {
     return { ...await r.json(), revision: r.headers.get('X-Orchard-Revision') };
   };
   return {
-    state: () => fetch('/api/state', { cache: 'no-store' }).then(json),
+    state: (revision) => fetch('/api/state', {
+      cache: 'no-store', headers: revision ? { 'X-Orchard-Revision': revision } : {}
+    }).then(r => r.status === 204 ? null : json(r)),
     batch: (body, revision, keepalive = false) => fetch('/api/batch', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orchard-Revision': revision },
       body: JSON.stringify(body), keepalive: !!keepalive

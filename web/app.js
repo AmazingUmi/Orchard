@@ -1,4 +1,4 @@
-import { reconcile, changes, same, prepareImport, validTree, TYPES, DEFPLAN, normCfg } from './model.js';
+import { reconcile, changes, same, prepareImport, validTree, TYPES, DEFPLAN, normCfg, indexTasks } from './model.js';
 const $=s=>document.querySelector(s);
 const RM=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 const vt=fn=>{if(document.startViewTransition&&!RM()){try{document.startViewTransition(fn);return}catch(e){}}fn()};
@@ -46,10 +46,28 @@ let ft=null;
 
 const nid=()=>'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const blank=(parent,order)=>({title:'',parent:parent||null,order:order||0,kind:'',status:'待处理',checks:{goal:false,ctx:false,verify:false,undo:true,learn:false},why:'',done:'',check:'',input:'',log:'',cause:'',collapsed:false,created:Date.now(),updated:Date.now()});
-const kids=pid=>[...T].filter(([,t])=>t.parent===pid).sort((a,b)=>a[1].order-b[1].order).map(([id])=>id);
+// 只有增删、换父节点、调整顺序和载入新快照会改变索引。文字和状态编辑可沿用它。
+let treeIndex=null;
+const structure=()=>treeIndex??=indexTasks(T);
+const kids=pid=>structure().kids(pid);
+function putTask(id,t){
+  T.set(id,t);treeIndex=null;save(id);
+}
+function reposition(id,parent,order){
+  const t=T.get(id);
+  t.parent=parent;t.order=order;treeIndex=null;save(id);
+}
 const anc=id=>{const a=[];let p=T.get(id)?.parent;while(p&&T.has(p)&&!a.includes(p)){a.unshift(p);p=T.get(p).parent}return a};
-const sub=id=>{const r=[id];for(const k of kids(id))r.push(...sub(k));return r};
-const rootOf=id=>anc(id)[0]||id;
+function sub(id){
+  const result=[],stack=[id];
+  while(stack.length){
+    const next=stack.pop(),children=kids(next);
+    result.push(next);
+    for(let i=children.length-1;i>=0;i--)stack.push(children[i]);
+  }
+  return result;
+}
+const rootOf=id=>structure().root(id)??anc(id)[0]??id;
 const name=id=>T.get(id)?.title?.trim()||tt('未命名');
 const leaves=rid=>sub(rid).slice(1).filter(x=>!kids(x).length);
 const ripe=rid=>{if(!T.has(rid)||!planted(rid))return false;const L=leaves(rid);return L.length>0&&L.every(x=>['通过','搁置'].includes(T.get(x).status))&&L.some(x=>T.get(x).status==='通过')};
@@ -108,10 +126,9 @@ function shape(k,big){
 }
 function grow(rid){
   const R=rng(hs(rid)),out={br:[],lf:[],fall:[]};
-  const N=sub(rid).length-1;
+  const {size}=structure(),N=size(rid)-1;
   const bz=(a,c,b,t)=>({x:(1-t)**2*a.x+2*(1-t)*t*c.x+t*t*b.x,y:(1-t)**2*a.y+2*(1-t)*t*c.y+t*t*b.y});
   const tg=(a,c,b,t)=>Math.atan2(2*(1-t)*(c.y-a.y)+2*t*(b.y-c.y),2*(1-t)*(c.x-a.x)+2*t*(b.x-c.x));
-  const size=id=>sub(id).length;
   function br(id,p0,ang,len,w,d){
     ang=Math.max(-1.45,Math.min(1.45,ang));
     const p1={x:p0.x+len*Math.sin(ang),y:p0.y-len*Math.cos(ang)};
@@ -181,8 +198,7 @@ function treeSVG(rid,cls,interactive){
   const R=rng(hs(rid+'g'));
   const prevL=interactive?seenL.get(rid):null,prevB=interactive?seenB.get(rid):null,nowL=new Map(),fresh=[];
   const grew=prevB!=null&&g.br.length>prevB;
-  const ph=interactive&&!grew&&!RM()?` style="animation-delay:-${Math.round(performance.now()%9000)}ms"`:'';
-  let s=`<svg class="tree ${cls||''}${grew?' grow':''}"${ph} viewBox="${f1(x0)} ${f1(y0)} ${f1(W)} ${f1(H)}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="${tt('{0} 的树',esc(name(rid)))}">`;
+  let s=`<svg class="tree ${cls||''}${grew?' grow':''}" viewBox="${f1(x0)} ${f1(y0)} ${f1(W)} ${f1(H)}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="${tt('{0} 的树',esc(name(rid)))}">`;
   s+=`<g filter="url(#ink)"><ellipse class="${soilC(soilN(rid))}" cx="0" cy="4" rx="${f1(sw*3+26)}" ry="${f1(5+sw*.3)}"/><path class="gr" d="M${f1(x0+4)} 4Q${f1(x0+W*.25)} 0 ${f1(x0+W*.5)} 3T${f1(x1-4)} 3"/>`;
   s+='</g><g filter="url(#wash)">'+C.filter(c=>c[3]===1).map(c=>`<circle class="cn1" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(c[2])}"/>`).join('')+C.filter(c=>c[3]===2).map(c=>`<circle class="cn2" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(c[2])}"/>`).join('')+'</g><g filter="url(#ink)">';
   for(let i=0;i<6;i++){const x=x0+12+R()*(W-24);if(Math.abs(x)<sw*2+8)continue;s+=`<path class="gr" stroke-width="1" d="M${f1(x)} 3l-2-6M${f1(x+3)} 3l1-7M${f1(x+6)} 3l3-5"/>`}
@@ -206,7 +222,7 @@ function treeSVG(rid,cls,interactive){
     for(const l of g.lf)s+=`<circle class="hit" cx="${f1(l.q.x)}" cy="${f1(l.q.y)}" r="13" data-id="${esc(l.id)}"><title>${esc(name(l.id))} · ${esc(tt(T.get(l.id).status))}</title></circle>`;
     const s2=sel&&T.has(sel)?sel:null;
     const hitL=g.lf.find(l=>l.id===s2);
-    if(hitL)s+=`<circle class="ring" cx="${f1(hitL.q.x)}" cy="${f1(hitL.q.y)}" r="15"/>`;
+    if(hitL)s+=`<circle class="ring${entering||justAdded===s2?' cue':''}" cx="${f1(hitL.q.x)}" cy="${f1(hitL.q.y)}" r="15"/>`;
   }
   return s+'</svg>';
 }
@@ -283,7 +299,7 @@ function adoptState(s){
   base=structuredClone(remote);
   dirty=!same(result,remote);
   if(loaded&&same(result,local))return;
-  T=new Map(Object.entries(result.tasks));
+  T=new Map(Object.entries(result.tasks));treeIndex=null;
   B=new Map(Object.entries(result.bag));
   cfg=result.cfg;
   adoptFocus();
@@ -299,8 +315,8 @@ async function sync(){
     while(pulling||dirty){
       if(pulling){
         pulling=false;
-        const state=await GY.state();
-        if(!revision||state.revision!==revision)adoptState(state);
+        const state=await GY.state(revision);
+        if(state&&(!revision||state.revision!==revision))adoptState(state);
         continue;
       }
       const next=structuredClone(current());
@@ -366,12 +382,13 @@ function fromSeed(t,sd,dest){
 const seedInfo=sd=>{if(!sd)return'';const p=[];if(sd.why?.trim())p.push(tt('目的'));if(sd.done?.trim())p.push(tt('完成标准'));const n=Array.isArray(sd.soil)?sd.soil.filter(e=>e?.text?.trim()).length:0;if(n)p.push(tt('{0} 条土壤',n));return p.length?tt('带着{0}',p.join(tt('、'))):''};
 function bagMove(id,dest){
   const it=B.get(id);if(!it)return;
-  if(dest==='_new'){const r=kids(null),n=nid(),t=blank(null,r.length?T.get(r.at(-1)).order+1:1);t.title=it.text;if(it.seed){for(const k of['why','done','check','input'])if(typeof it.seed[k]==='string')t[k]=it.seed[k];if(Array.isArray(it.seed.soil))t.soil=it.seed.soil;if(it.seed.checks&&typeof it.seed.checks==='object')t.checks={...t.checks,...it.seed.checks}}t.planted=false;T.set(n,t);save(n);bagDrop(id);toast(tt('成了一颗新种子'));renderAll();return n}
-  else if(T.has(dest)){const ks=kids(dest),n=nid(),t=blank(dest,ks.length?T.get(ks.at(-1)).order+1:1);t.title=it.text;fromSeed(t,it.seed,dest);T.set(n,t);save(n);regrow(n,true);bagDrop(id);toast(tt('放进了「{0}」',name(dest)))}
+  if(dest==='_new'){const r=kids(null),n=nid(),t=blank(null,r.length?T.get(r.at(-1)).order+1:1);t.title=it.text;if(it.seed){for(const k of['why','done','check','input'])if(typeof it.seed[k]==='string')t[k]=it.seed[k];if(Array.isArray(it.seed.soil))t.soil=it.seed.soil;if(it.seed.checks&&typeof it.seed.checks==='object')t.checks={...t.checks,...it.seed.checks}}t.planted=false;putTask(n,t);bagDrop(id);toast(tt('成了一颗新种子'));renderAll();return n}
+  else if(T.has(dest)){const ks=kids(dest),n=nid(),t=blank(dest,ks.length?T.get(ks.at(-1)).order+1:1);t.title=it.text;fromSeed(t,it.seed,dest);putTask(n,t);regrow(n,true);bagDrop(id);toast(tt('放进了「{0}」',name(dest)))}
   renderAll();
 }
 function drop(ids){
   for(const id of ids)T.delete(id);
+  treeIndex=null;
   queue();
 }
 /* 以前的版本把数据存在浏览器 localStorage 里。服务端还是空的时候，提出把它搬过来。 */
@@ -389,6 +406,7 @@ function checkMigrate(s){
   $('#mig-n').onclick=()=>{try{localStorage.setItem(MIG,'skip')}catch(e){}close()};
   $('#mig-y').onclick=()=>{
     for(const k in t)if(t[k]&&typeof t[k]==='object'){T.set(k,t[k])}
+    treeIndex=null;
     for(const k in b)if(b[k]&&typeof b[k].text==='string'){B.set(k,b[k])}
     if(c&&typeof c==='object'){cfg=normCfg(c);adoptFocus()}
     queue();flush().then(ok=>{if(ok)try{localStorage.setItem(MIG,new Date().toISOString())}catch{}})
@@ -454,6 +472,7 @@ function renderAll(){
   reconcileTimer();
   if(view==='tend'&&!T.has(cur)){setView('garden');return}
   ({garden:renderGarden,tend:renderTend,today:renderToday,stats:renderStats})[view]();
+  if(view==='today'&&pane!=='task')return; // 朝夕总览和时段预览已经与左栏一起绘制。
   // 路由和选择变化时必须更换表单。只有同一任务的文本编辑器才恢复光标。
   const a=document.activeElement;
   const editing=detailBound()&&R.contains(a)&&a.matches('textarea');
@@ -486,7 +505,7 @@ function renderTend(){
   const a=document.activeElement;let fid=null,off=null;
   if(a?.classList?.contains('t')){fid=a.closest('.row').dataset.id;off=caret(a)}
   let h=`<div class="tend-h"><button class="back" data-a="garden">‹ ${tt('林间')}</button><span class="sp"></span><button class="soilb" data-a="soil" title="${tt('这棵树的项目背景，派发时会带进指令')}">${SOILI}${tt('土壤')} <b>${soilN(rid)||''}</b></button></div>
-${archived(rid)?`<p class="barnnote">${tt('这棵树在果仓里。给它加新任务，或者有任务返工，它会自动回到林间。')}</p>`:''}<div class="stage${mini?' shrunk':''}" id="stage">${treeSVG(rid,'big',true)}</div>`;
+${archived(rid)?`<p class="barnnote">${tt('这棵树在果仓里。给它加新任务，或者有任务返工，它会自动回到林间。')}</p>`:''}<div class="stage${mini?' shrunk':''}${entering?' enter':''}" id="stage">${treeSVG(rid,'big',true)}</div>`;
   if(planted(rid)&&kids(rid).length)h+=`<div class="key">${KEY.map(([k,l])=>`<span>${ICON(k)}${l}</span>`).join('')}</div>`;
   h+=`<div class="ol">`;
   if(planted(rid))h+=`<div class="hint"><span><kbd>Enter</kbd> ${tt('新任务')}</span><span><kbd>Tab</kbd> ${tt('缩进')} · <kbd>Shift</kbd>+<kbd>Tab</kbd> ${tt('提出')}</span><span><kbd>Alt</kbd>+<kbd>↑↓</kbd> ${tt('调整顺序')}</span><span><kbd>Ctrl/⌘</kbd>+<kbd>⌫</kbd> ${tt('砍掉')}</span></div>`;
@@ -527,7 +546,25 @@ L0.addEventListener('scroll',()=>{
   if(!mini){const H=st.offsetHeight;if(L0.scrollTop>S0+H-140){mini=true;st.classList.add('shrunk');const d=H-st.offsetHeight;if(d>0)L0.scrollTop-=d}}
   else if(L0.scrollTop<S0){const h=st.offsetHeight;mini=false;st.classList.remove('shrunk');const d=st.offsetHeight-h;if(d>0)L0.scrollTop+=d}
 },{passive:true});
-function refreshStage(){clearTimeout(stT);stT=setTimeout(()=>{const st=$('#stage');if(st&&view==='tend'){st.innerHTML=treeSVG(cur,'big',true)}},250)}
+// 选中、改名、编辑土壤都不改变树形。保留原 SVG 和正在播放的动画。
+function highlightLeaf(id){
+  const svg=$('#stage svg.tree');
+  if(!svg)return;
+  const hit=svg.querySelector('.hit[data-id="'+CSS.escape(id)+'"]');
+  // 切换叶子时只替换圆环，快速连选也只保留最后一次提示。
+  svg.querySelector('.ring')?.remove();
+  if(!hit)return;
+  const ring=document.createElementNS(svg.namespaceURI,'circle');
+  ring.setAttribute('class','ring cue');ring.setAttribute('r','15');
+  for(const attr of ['cx','cy'])ring.setAttribute(attr,hit.getAttribute(attr));
+  svg.append(ring);
+}
+function refreshTreeTitle(id){
+  if(view!=='tend')return;
+  const hit=$('#stage [data-id="'+CSS.escape(id)+'"]');
+  if(hit)hit.querySelector('title').textContent=name(id)+(hit.classList.contains('hit')?' · '+tt(T.get(id).status):'');
+  if(id===cur)$('#stage svg[role="img"]')?.setAttribute('aria-label',tt('{0} 的树',name(id)));
+}
 function visible(){return[...document.querySelectorAll('#left .row')].map(r=>r.dataset.id)}
 
 // 只有刚插入、从未填写过的空行允许用退格直接移除。
@@ -535,7 +572,7 @@ const placeholders=new Set();
 function newSeed(pick){
   if(pick&&B.size){setTimeout(()=>bagOpen(true,true),0);return}
   const r=kids(null),n=nid();
-  const t=blank(null,r.length?T.get(r.at(-1)).order+1:1);placeholders.add(n);t.planted=false;T.set(n,t);save(n);
+  const t=blank(null,r.length?T.get(r.at(-1)).order+1:1);placeholders.add(n);t.planted=false;putTask(n,t);
   sel=n;setView('tend',n);focusT(n);
 }
 function needPlant(id){
@@ -554,31 +591,32 @@ function addChild(pid){
   if(needPlant(pid))return;
   const p=T.get(pid),ks=kids(pid);
   if(p.collapsed){p.collapsed=false;save(pid)}
-  const n=nid();placeholders.add(n);T.set(n,blank(pid,ks.length?T.get(ks.at(-1)).order+1:1));save(n);regrow(n);
+  const n=nid();placeholders.add(n);putTask(n,blank(pid,ks.length?T.get(ks.at(-1)).order+1:1));regrow(n);
   sel=n;justAdded=n;renderTend();justAdded=null;renderDetail();focusT(n);
 }
 function addAfter(id){
   const t=T.get(id);if(!t.parent){addChild(id);return}
   const s=kids(t.parent),i=s.indexOf(id),nx=s[i+1],n=nid();
-  placeholders.add(n);T.set(n,blank(t.parent,nx?(t.order+T.get(nx).order)/2:t.order+1));save(n);regrow(n);
+  placeholders.add(n);putTask(n,blank(t.parent,nx?(t.order+T.get(nx).order)/2:t.order+1));regrow(n);
   sel=n;justAdded=n;renderTend();justAdded=null;renderDetail();focusT(n);
 }
 function indent(id){
   const t=T.get(id);if(!t.parent)return;
   const s=kids(t.parent),i=s.indexOf(id);if(i<1)return;
   const p=s[i-1],pk=kids(p);
-  t.parent=p;t.order=pk.length?T.get(pk.at(-1)).order+1:1;T.get(p).collapsed=false;save(id);save(p);regrow(id,true);renderAll();
+  reposition(id,p,pk.length?T.get(pk.at(-1)).order+1:1);T.get(p).collapsed=false;save(p);regrow(id,true);renderAll();
 }
 function outdent(id){
   const t=T.get(id);if(!t.parent)return;
   const old=t.parent,p=T.get(old);if(!p.parent){toast(tt('已经长在主干上了'));return}
   const s=kids(p.parent),i=s.indexOf(t.parent),nx=s[i+1];
-  t.order=nx?(p.order+T.get(nx).order)/2:p.order+1;t.parent=p.parent;save(id);regrow(old,true);regrow(id,true);renderAll();
+  reposition(id,p.parent,nx?(p.order+T.get(nx).order)/2:p.order+1);regrow(old,true);regrow(id,true);renderAll();
 }
 function move(id,dir){
   const t=T.get(id);if(!t.parent)return;
   const s=kids(t.parent),i=s.indexOf(id),j=i+dir;if(j<0||j>=s.length)return;
-  const o=T.get(s[j]);[t.order,o.order]=[o.order,t.order];save(id);save(s[j]);renderTend();focusT(id);
+  const old=t.order;
+  reposition(id,t.parent,T.get(s[j]).order);reposition(s[j],t.parent,old);renderTend();focusT(id);
 }
 let undoBuf=null,toastT=null;
 function toast(msg,undo,label){
@@ -594,7 +632,7 @@ function remove(id,quiet){
   drop(ids);if(parent)regrow(parent,true);if(ids.includes(sel))sel=null;
   if(wasRoot&&view==='tend')setView('garden');else renderAll();
   if(!quiet)toast(wasRoot?tt('这棵树砍掉了'):ids.length>1?tt('砍掉了 {0} 个任务',ids.length):tt('砍掉了 1 个任务'),()=>{if(parent&&!T.has(parent)){toast(tt('上级任务已删除，无法撤销'));return}
-    for(const[k,t]of bak){T.set(k,t);save(k)}regrow(id,true);renderAll()});
+    for(const[k,t]of bak)putTask(k,t);regrow(id,true);renderAll()});
   return prev;
 }
 
@@ -633,7 +671,8 @@ L.addEventListener('input',e=>{
   if(!e.target.classList.contains('t'))return;
   const id=e.target.closest('.row').dataset.id,t=T.get(id);if(!t)return;
   t.title=e.target.textContent.replace(/\n/g,' ');save(id);
-  if(id===sel){const d=$('#d-title');if(d&&document.activeElement!==d){d.value=t.title;grow2(d)}refreshD()}
+  refreshTreeTitle(id);
+  if(id===sel){const d=$('#d-title');if(d&&document.activeElement!==d){d.value=t.title;grow2(d)}refreshInstruction()}
 });
 L.addEventListener('paste',e=>{
   if(!e.target.classList.contains('t'))return;e.preventDefault();
@@ -658,16 +697,22 @@ L.addEventListener('keydown',e=>{
   else if(e.key==='ArrowUp'||e.key==='ArrowDown'){const v=visible(),n=v[v.indexOf(id)+(e.key==='ArrowUp'?-1:1)];if(n){e.preventDefault();focusT(n)}}
   else if(e.key==='Escape')el.blur();
 });
-L.addEventListener('focusout',e=>{if(e.target.classList.contains('t'))refreshStage()});
 
 /* ---------- detail ---------- */
 function grow2(t){t.style.height='auto';t.style.height=t.scrollHeight+2+'px'}
+function fitDetailFields(){
+  // 高度分批读写，避免逐项触发布局。字体切换后需重新测量折行。
+  const fields=[...R.querySelectorAll('textarea')];
+  for(const el of fields)el.style.height='auto';
+  const heights=fields.map(el=>el.scrollHeight+2);
+  fields.forEach((el,i)=>{el.style.height=heights[i]+'px'});
+}
 function select(id,keep){
   if(sel===id&&!keep)return;
   sel=id;
   document.querySelectorAll('#left .row.sel').forEach(r=>r.classList.remove('sel'));
   document.querySelector(`#left .row[data-id="${CSS.escape(id||'')}"]`)?.classList.add('sel');
-  if(view==='tend')refreshStage();
+  if(view==='tend')highlightLeaf(id);
   if(view==='today')pane='task';
   renderDetail();
   [...$('#right').children].forEach(c=>anim(c,[{opacity:.3,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:220,easing:'ease-out'}));
@@ -679,7 +724,11 @@ function soilHTML(id){
   return`<div class="sec soilsec" id="d-soilsec"><h3>${SOILI}${tt('土壤')}<small>${n?tt('{0} 条',n):''}</small></h3>${SOIL.map(([k,l])=>{const es=L2.filter(e=>e.k===k);
     return`<div class="sgrp" data-k="${k}"><div class="sgh"><span>${l}</span><button class="sadd" data-sadd="${k}" aria-label="${tt('再加一条{0}',l)}" title="${tt('再加一条')}">＋</button></div>${es.map(e=>`<div class="sent"><textarea data-sid="${esc(e.id)}" rows="1">${esc(e.text)}</textarea>${sRm(e.id)}</div>`).join('')}${es.length?'':sGhost(k)}</div>`}).join('')}</div>`;
 }
-function soilCount(){const n=soilN(sel),sm=$('#d-soilsec h3 small');if(sm)sm.textContent=n?tt('{0} 条',n):'';const sb=$('.soilb b');if(sb)sb.textContent=n||''}
+function soilCount(){
+  const n=soilN(sel),sm=$('#d-soilsec h3 small');if(sm)sm.textContent=n?tt('{0} 条',n):'';
+  const sb=$('.soilb b');if(sb)sb.textContent=n||'';
+  $('#stage .soil')?.setAttribute('class',soilC(n));
+}
 function soilDel(sid,quiet){const t=T.get(sel);if(!t)return;t.soil=soilList(t).filter(e=>e.id!==sid);save(sel);soilCount()}
 function goSoil(rid){
   if(!T.has(rid))return;
@@ -720,15 +769,19 @@ ${t.sentText?`<details class="sent-copy"><summary>${tt('上次派发的指令')}
 <div class="sec"><label class="fld"><span>${tt('检验记录')}</span><textarea data-f="log" rows="1" placeholder="${tt('验收时发现了什么')}">${esc(t.log)}</textarea></label>
 <div class="cause" id="d-cause"${t.status==='返工'?'':' hidden'}><h3>${tt('没做好的原因')}</h3><div class="seg">${Object.keys(CAUSES).map(c=>`<button data-cz="${c}" aria-pressed="${t.cause===c}">${tt(c)}</button>`).join('')}</div><p id="d-cz">${esc(CAUSES[t.cause]||'')}</p><button class="mini ok" data-gosoil${t.cause==='背景缺失'?'':' hidden'}>${SOILI}${tt('去补土壤')}</button></div></div>`;
   R.innerHTML=h+`<div class="dfoot"><span></span><button class="del" id="d-del">${axeI}${isRoot?tt('砍掉这棵树'):tt('砍掉')+(ks.length?tt('（含下级）'):'')}</button></div>`;
-  R.querySelectorAll('textarea').forEach(grow2);
   refreshD();
+  fitDetailFields();
 }
 function refreshD(){
   const id=sel,t=T.get(id);if(!t)return;
   const box=$('#d-sug');
   if(box){const s=suggest(id);box.innerHTML=`<span class="kd ${KC[s.k]||''}">${s.k?kIcon(s.k):'⋯'}</span><p>${esc(tt(s.a))}</p>${s.a==='可以派，先补背景'?`<button class="mini" data-gosoil>${SOILI}${tt('补土壤')}</button>`:''}${s.k&&s.k!==t.kind&&t.parent?`<button class="mini ok" id="d-take">${tt('归为“{0}”',esc(tt(s.k)))}</button>`:''}`}
   const pl=$('#d-plant');if(pl)pl.disabled=!t.checks?.goal;
-  const ins=$('#d-ins');if(ins){ins.hidden=t.kind!=='派';if(!ins.hidden)$('#d-pre').textContent=instruction(id)}
+  const ins=$('#d-ins');if(ins){ins.hidden=t.kind!=='派';refreshInstruction()}
+}
+function refreshInstruction(){
+  const pre=$('#d-ins:not([hidden]) #d-pre');
+  if(pre)pre.textContent=instruction(sel);
 }
 const R=$('#right');
 function detailBound(){
@@ -742,7 +795,7 @@ R.addEventListener('input',e=>{
     if(view==='today')document.querySelectorAll('#left .it[data-id="'+CSS.escape(sel)+'"] .tx').forEach(tx=>{
       if(tx.firstChild?.nodeType===Node.TEXT_NODE)tx.firstChild.data=name(sel);
     });
-    refreshD();return}
+    refreshTreeTitle(sel);refreshInstruction();return}
   if(el.dataset.sid||el.dataset.snew){
     const L2=soilList(t).map(e=>({...e}));
     if(el.dataset.snew){
@@ -754,7 +807,7 @@ R.addEventListener('input',e=>{
       el.insertAdjacentHTML('afterend',sRm(e.id));
     }else{const e=L2.find(x=>x.id===el.dataset.sid);if(e)e.text=el.value}
     t.soil=L2;grow2(el);save(sel);soilCount();return}
-  const f=el.dataset.f;if(!f)return;t[f]=el.value;grow2(el);save(sel);refreshD();
+  const f=el.dataset.f;if(!f)return;t[f]=el.value;grow2(el);save(sel);if(f!=='log')refreshInstruction();
 });
 R.addEventListener('keydown',activateItem);
 R.addEventListener('keydown',e=>{if(e.target.id==='d-title'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();e.target.blur()}});
@@ -793,7 +846,7 @@ R.addEventListener('click',e=>{
   if(b.id==='d-plant'){
     const rid=sel;t.planted=true;save(rid);R.classList.remove('open');
     if(view!=='tend'){sel=rid;setView('tend',rid)}else renderAll();
-    renderDetail();plantAnim();toast(tt('种下了'));
+    plantAnim();toast(tt('种下了'));
     return}
   if(b.id==='d-take'){setKind(suggest(sel).k);return}
   if(b.id==='d-tobag'){seedToBag(sel);return}
@@ -837,7 +890,7 @@ function seedToBag(id){
   drop([id]);if(sel===id)sel=null;const bid=bagAdd(txt,Object.keys(sd).length?sd:null);
   const b=$('#bagb');b.classList.remove('got');void b.offsetWidth;b.classList.add('got');
   vt(()=>setView('garden'));
-  toast(tt('收回种子袋了，写过的内容也一起带着，修枝时再决定种不种'),()=>{T.set(id,bak);save(id);bagDrop(bid);renderAll()});
+  toast(tt('收回种子袋了，写过的内容也一起带着，修枝时再决定种不种'),()=>{putTask(id,bak);bagDrop(bid);renderAll()});
 }
 function archive(rid,on){
   const t=T.get(rid);if(!t||t.parent||(on&&!ripe(rid))){$('#rw').classList.remove('on');return}t.archived=on?Date.now():null;t.grownAt=on?(t.grownAt||Date.now()):null;save(rid);$('#rw').classList.remove('on');R.classList.remove('open');
@@ -982,24 +1035,32 @@ function startFocus(id,m){
 }
 const harvested=(id,t)=>t.parent&&t.status==='通过'&&!kids(id).length;
 function lists(){
-  const td=ymd(new Date()),tm=ymd(tmr()),g=id=>T.get(id);
-  const lv=[...T.keys()].filter(id=>g(id).parent&&!kids(id).length);
-  const open=id=>!['通过','搁置'].includes(g(id).status);
-  const mine=lv.filter(id=>g(id).kind==='人'&&open(id));
-  return{td,tm,mine,
-    sent:lv.filter(id=>g(id).kind==='派'&&g(id).status==='进行中'),
-    verify:lv.filter(id=>g(id).status==='待检验'),
-    redo:lv.filter(id=>g(id).status==='返工'),
-    send:lv.filter(id=>g(id).kind==='派'&&g(id).status==='待处理'),
-    split:lv.filter(id=>g(id).status==='待处理'&&(!g(id).kind||g(id).kind==='拆')),
-    today:mine.filter(id=>g(id).plan&&g(id).plan<=td),
-    tomorrow:mine.filter(id=>g(id).plan===tm),
-    think:[...T.keys()].filter(id=>g(id).parent&&g(id).kind==='想'&&open(id)),
-    seeds:kids(null).filter(r=>!planted(r)),
-    inflight:lv.filter(id=>g(id).kind==='派'&&['进行中','待检验'].includes(g(id).status)).length,
-    harvest:lv.filter(id=>harvested(id,g(id))&&g(id).doneAt&&ymd(new Date(g(id).doneAt))===td).length,
-    grew:[...T.values()].filter(t=>t.parent&&ymd(new Date(t.created))===td).length,
-    deepH:capacity(td),tomorrowH:capacity(tm)};
+  const td=ymd(new Date()),tm=ymd(tmr());
+  const result={td,tm,mine:[],sent:[],verify:[],redo:[],send:[],split:[],today:[],tomorrow:[],think:[],
+    seeds:kids(null).filter(r=>!planted(r)),inflight:0,harvest:0,deepH:capacity(td),tomorrowH:capacity(tm)};
+  for(const [id,t] of T){
+    if(!t.parent)continue;
+    const {kind,status,plan}=t;
+    if(status==='搁置')continue;
+    if(status==='通过'){
+      if(harvested(id,t)&&t.doneAt&&ymd(new Date(t.doneAt))===td)result.harvest++;
+      continue;
+    }
+    if(kind==='想')result.think.push(id);
+    if(kids(id).length)continue;
+    if(status==='待检验')result.verify.push(id);
+    if(status==='返工')result.redo.push(id);
+    if(kind==='人'){
+      result.mine.push(id);
+      if(plan&&plan<=td)result.today.push(id);
+      if(plan===tm)result.tomorrow.push(id);
+    }else if(kind==='派'){
+      if(status==='进行中')result.sent.push(id);
+      if(status==='待处理')result.send.push(id);
+      if(status==='进行中'||status==='待检验')result.inflight++;
+    }else if((!kind||kind==='拆')&&status==='待处理')result.split.push(id);
+  }
+  return result;
 }
 function item(id,ac,extra){
   const sm=extra||'';if(PV)ac='';
@@ -1036,8 +1097,8 @@ function body(b,Ls){
     return orCalm(review+redo+sent+sg(tt('浇水'),'',Ls.send,sendI,meter(Ls.inflight,cfg.verifyCap,tt('在路上'),tt(' 项'))));
   }
   if(b.type==='deep'){
-    const rest=Ls.mine.filter(id=>!Ls.today.includes(id));
-    const live=!PV&&focusB===b.id,cid=live&&curT&&Ls.today.includes(curT.id)?curT.id:null;
+    const planned=new Set(Ls.today),rest=Ls.mine.filter(id=>!planned.has(id));
+    const live=!PV&&focusB===b.id,cid=live&&curT&&planned.has(curT.id)?curT.id:null;
     const spentL=id=>T.get(id).spent?tt(' · 已做 {0}',fmtMin(T.get(id).spent)):'';
     const curHTML=id=>{const cap=capOf(),se=sessEnd(),t=T.get(id),m=curMin();
       return`<div class="it curt" data-id="${esc(id)}">${ICON(look(id))}<div class="tx" tabindex="0">${esc(name(id))}<small>${ttag(rootOf(id))} · ${tt('正在做 · 这次 {0}',fmtMin(m))}${t.spent?tt(' · 之前 {0}',fmtMin(t.spent)):''}</small></div><div class="ac"><button class="mini" data-q="stop">${tt('停下')}</button><button class="mini ok" data-q="done">${tt('完成')}</button></div>
@@ -1049,7 +1110,7 @@ function body(b,Ls){
   if(b.type==='muse')return orCalm(sg(tt('还卷着的芽'),'',Ls.think,id=>item(id,`<button class="mini ok" data-q="thought" title="${tt('想清楚了，这个芽就结成果')}">${tt('想清楚了')}</button>`))
     +(Ls.seeds.length?sg(tt('种子'),'',Ls.seeds,r=>`<div class="it">${SEEDI}<div class="tx" tabindex="0" data-tree="${esc(r)}">${esc(name(r))}</div></div>`):''));
   if(b.type==='prune'){
-    const cand=Ls.mine.filter(id=>T.get(id).plan!==Ls.tm&&!Ls.today.includes(id));
+    const planned=new Set(Ls.today),cand=Ls.mine.filter(id=>T.get(id).plan!==Ls.tm&&!planned.has(id));
     const trees=liveRoots().filter(planted),bag=[...B.entries()].sort((a,b)=>a[1].created-b[1].created);
     return(bag.length?`<div class="sg"><h4>${BAGI}${tt('种子袋')}</h4>${bag.map(([bid,it])=>`<div class="it bagit" data-bag="${esc(bid)}">${SEEDI}<div class="tx">${esc(it.text)}${seedInfo(it.seed)?`<small>${esc(seedInfo(it.seed))}</small>`:''}</div>${PV?'':`<div class="ac"><select class="bagsel" aria-label="${tt('放到哪棵树')}"><option value="">${tt('放到…')}</option>${trees.map(r=>`<option value="${esc(r)}">${esc(name(r))}</option>`).join('')}<option value="_new">${tt('作为新种子')}</option></select><button class="mini" data-bagdel>${tt('丢掉')}</button></div>`}</div>`).join('')}</div>`:'')
       +sg(tt('修剪与归类'),'',Ls.split,id=>item(id,`<button class="mini" data-q="locate">${tt('定位到树上')}</button><button class="mini ok" data-q="split">${tt('继续拆分')}</button>`))
@@ -1077,7 +1138,7 @@ function renderToday(){
     const tl=focusEnd?`${hmOf(focusStart)}–${hmOf(focusEnd)} · ${over?tt('时间到了，收个尾吧'):tt('还剩 {0} 分钟',left)}`:`${focusStart?tt('{0} 开始 · ',hmOf(focusStart)):''}${tt('不计时')}`;
     h+=`<div class="focus${over?' over':''}"><div><small>${tl}</small><h2 class="fh2"><span class="bico big bc-${fb.type}">${bIcon(fb.type)}</span>${esc(bname(fb,focusDay))}</h2></div>
 <div class="acts"><button class="btn" data-blk="exit">${tt('先退出')}</button></div></div><div class="fbody">${fb.type==='prune'?'':treeChips(Ls)}${body(fb,fb.type==='prune'?Ls:filtLs(Ls))}</div><div class="fend"><button class="btn pri" data-blk="end:${fb.id}">${fb.type==='prune'?tt('收工'):tt('结束这个时段')}</button></div></div>`;
-    $('#left').innerHTML=h;if(pane!=='task')renderTodayRight();return;
+    $('#left').innerHTML=h;if(pane!=='task')renderTodayRight(Ls,B);return;
   }
   h+=`<div class="th"><h2>${fmtDay(d)}</h2>
 <div class="basket${lastHarvest!=null&&Ls.harvest>lastHarvest?' bump':''}" title="${tt('今天收的果')}">${BASKET(Ls.harvest)}<b>${Ls.harvest}</b></div></div><div class="tl${entering?' enter':''}">`;
@@ -1090,7 +1151,7 @@ function renderToday(){
   if(!B.length)h+=`<p class="calm">${tt('今天还没有安排时段，从下面加一段吧。')}</p>`;
   h+=`<div class="addb"><span>${tt('加一段')}</span>${TYPES.map(t=>`<button class="mini addt bc-${t}" data-blk="add:${t}">${bIcon(t)}${BT[t].n}</button>`).join('')}</div>`;
   $('#left').innerHTML=h+'</div></div>';
-  if(pane!=='task')renderTodayRight();
+  if(pane!=='task')renderTodayRight(Ls,B);
 }
 function blockAct(a){
   if(a==='exit'){const m=stopTask();if(m)toast(tt('记了 {0}',fmtMin(m)));vt(()=>{pick=focusDay===ymd(new Date())?focusB:null;pane=pick?'blk':'ov';clearFocus();renderToday()});return}
@@ -1112,10 +1173,10 @@ function blockAct(a){
     renderToday();reward(b,Ls,day);
   }
 }
-function renderTodayRight(){
+function renderTodayRight(Ls=lists(),B=blocks()){
   if(R.dataset.task)R.scrollTop=0;
   delete R.dataset.task;
-  const Rr=$('#right'),Ls=lists(),B=blocks(),curB=B.find(b=>!b.done);
+  const Rr=$('#right'),curB=B.find(b=>!b.done);
   const pb=pane==='blk'&&pick&&B.find(b=>b.id===pick);
   if(pb){
     PV=true;const bd=body(pb,Ls);PV=false;const isDone=!!pb.done;
@@ -1151,7 +1212,7 @@ async function dispatch(id,btn){
   const t=T.get(id);
   if(t?.kind!=='派'||copying.has(id))return;
   const status=t.status,send=['待处理','返工'].includes(status);
-  const n=lists().inflight;
+  const n=send?lists().inflight:0;
   if(send&&n>=cfg.verifyCap&&!btn.dataset.ok){
     btn.dataset.ok='1';btn.textContent=tt('仍要派发');
     toast(tt('在路上的已经有 {0} 项，明天可能验不过来',n));return
@@ -1273,7 +1334,12 @@ function renderStats(){
   const mx=Math.max(1,...bars.map(b=>cnt[b[0]]||0));
   const barH=bars.length?`<div class="bars">${bars.map(([k,l,on])=>{const v=cnt[k]||0;return`<div class="${on?'on':''}"><em>${v||''}</em><b style="height:${v?Math.max(6,v/mx*100):0}%"></b><span>${l}</span></div>`}).join('')}</div>`:'';
   // trees
-  const roots=kids(null),per=roots.map(r=>[r,fr.filter(([id])=>rootOf(id)===r).length]).sort((a,b)=>b[1]-a[1]),pm=Math.max(1,...per.map(p=>p[1]));
+  const byTree=new Map();
+  for(const [id] of fr){
+    const root=rootOf(id);
+    byTree.set(root,(byTree.get(root)||0)+1);
+  }
+  const roots=kids(null),per=roots.map(r=>[r,byTree.get(r)||0]).sort((a,b)=>b[1]-a[1]),pm=per[0]?.[1]||1;
   // log
   let log='',last='';
   for(const[id,t]of fr){const d=new Date(t.doneAt),k=rg==='all'?fmtMonth(d):fmtDay(d);
@@ -1375,7 +1441,7 @@ $('#ov-confirm').onclick=()=>{
   if(incomingTimer&&T.get(incomingTimer.id)?.timeLog?.some(x=>x.s===incomingTimer.s)){
     settings.focus.cur=null;
   }
-  for(const [id,t] of Object.entries(tasks)){T.set(id,t);save(id)}
+  for(const [id,t] of Object.entries(tasks))putTask(id,t);
   for(const [id,it] of Object.entries(bag))B.set(id,it);
   if(nb){queue();bagCount()}
   if(settings){cfg=settings;adoptFocus();saveCfg();pane='ov';pick=null;R.classList.remove('open')}
@@ -1427,7 +1493,7 @@ function sample(){
     const t=blank(p?ids[p]:null,p?i+1:base+i+1);Object.assign(t,{title,kind,status,why,done,check,input,log,cause});
     t.checks={goal:!!c.goal,ctx:!!c.ctx,verify:!!c.verify,undo:!!c.undo,learn:!!c.learn};
     if(!p)t.planted=k==='a';
-    T.set(ids[k],t);save(ids[k])});
+    putTask(ids[k],t)});
   const td=ymd(new Date()),H=36e5,D=864e5,X={e:{plan:td,size:2},h:{size:1},k:{size:4},g:{doneAt:Date.now()-H,sentAt:Date.now()-2*D},e2:{doneAt:Date.now()-D,sentAt:Date.now()-3*D},d:{sentAt:Date.now()-D},f2:{sentAt:Date.now()-5*H},j:{sentAt:Date.now()-2*D,redoAt:Date.now()-3*H}};
   for(const k in X){Object.assign(T.get(ids[k]),X[k]);save(ids[k])}
   renderAll();
@@ -1453,4 +1519,9 @@ function updateClock(force=false){
 }
 setInterval(updateClock,15000);
 document.addEventListener('visibilitychange',()=>updateClock(true));
+// 本机数据和交互无需等待外部字体。兼顾已命中缓存和稍后才加载成功的样式表。
+const handwriting=$('#handwriting');
+if(handwriting.sheet)handwriting.media='all';
+else handwriting.addEventListener('load',()=>{handwriting.media='all'},{once:true});
+document.fonts?.addEventListener('loadingdone',fitDetailFields);
 boot();

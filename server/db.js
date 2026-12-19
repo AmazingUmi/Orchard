@@ -46,11 +46,13 @@ export function openDb(file) {
     state() {
       return { tasks: rows(q.allTasks), bag: rows(q.allBag), cfg: this.cfg() };
     },
-    snapshot() {
+    snapshot(knownRevision) {
       // 同一次读取的版本和数据必须一致，包括多个服务共用数据目录的情况。
       db.exec('BEGIN');
-      try { return { revision: revision(), state: this.state() }; }
-      finally { db.exec('COMMIT'); }
+      try {
+        const current = revision();
+        return { revision: current, state: current === knownRevision ? null : this.state() };
+      } finally { db.exec('COMMIT'); }
     },
     cfg() {
       const c = q.getKv.get('cfg');

@@ -88,7 +88,7 @@ svg.tree .cn1{fill:light-dark(#dcecc8,#2a412b);opacity:.7}
 svg.tree .cn2{fill:light-dark(#c4e0a9,#33523a);opacity:.45}
 svg.tree .hit{fill:transparent;cursor:pointer}
 svg.tree .hitb{cursor:pointer}
-svg.tree .ring{fill:none;stroke:var(--acc);stroke-width:1.8;stroke-dasharray:3 3}
+svg.tree .ring{fill:none;stroke:var(--acc);stroke-width:1.8;stroke-dasharray:3 3;pointer-events:none}
 svg.tree .lbl{font-size:11px;fill:var(--mute)}
 
 .right{padding:0;display:flex;flex-direction:column}
@@ -288,8 +288,9 @@ svg.tree .lbl{font-size:11px;fill:var(--mute)}
 .srow input[type=checkbox]{width:20px;height:20px;accent-color:var(--kp)}
 /* motion */
 .plots.enter .plot,.tl.enter .blk{animation:up .45s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*60ms)}
-.plot:hover svg.tree{transform-origin:50% 100%;animation:sway 3.2s ease-in-out infinite}
-#stage svg.tree{transform-origin:50% 100%;animation:sway 9s ease-in-out infinite}
+.plot svg.tree,#stage svg.tree{transform-origin:50% 100%}
+.plot[data-tree]:hover svg.tree,.stage.enter:not(.shrunk) svg.tree{animation:treeSway 1.3s ease-in-out}
+@keyframes treeSway{0%,100%{transform:none}25%{transform:rotate(-.6deg)}75%{transform:rotate(.6deg)}}
 #stage svg.tree.grow{animation:grow .7s cubic-bezier(.3,1.4,.5,1)}
 #stage svg.tree.sprout{animation:sprout 1s cubic-bezier(.3,1.5,.5,1)}
 @keyframes grow{0%{transform:scale(.96)}100%{transform:scale(1)}}
@@ -298,14 +299,14 @@ svg.tree .pop{transform-box:fill-box;transform-origin:center;animation:leafpop .
 @keyframes leafpop{0%{transform:scale(0) rotate(-25deg);opacity:0}100%{transform:none;opacity:1}}
 svg.tree .sp{fill:#f6cf6a;transform-box:fill-box;animation:spark .8s ease-out .15s both}
 @keyframes spark{0%{transform:translate(0,0) scale(.3);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(1);opacity:0}}
-svg.tree .ring{animation:ringspin 5s linear infinite}
+svg.tree .ring.cue{transform-box:fill-box;transform-origin:center;animation:ringspin .4s ease-out}
+@keyframes ringspin{from{transform:rotate(-23deg)}to{transform:none}}
 #stage svg.planting{animation:none}
 svg.tree .sink{animation:sink 1.8s cubic-bezier(.45,0,.6,1) .25s both}
 @keyframes sink{0%{transform:translateY(0) rotate(0)}12%{transform:translateY(-4px) rotate(-6deg)}30%{transform:translateY(-2px) rotate(5deg)}100%{transform:translateY(22px) rotate(0)}}
 svg.tree .bumpin{transform-box:fill-box;transform-origin:50% 100%;animation:bumpin .6s cubic-bezier(.3,1.5,.5,1) 1.7s both}
 @keyframes bumpin{0%{transform:scaleY(0);opacity:0}100%{transform:none;opacity:1}}
 svg.tree .dirt{fill:#8a6a4c;transform-box:fill-box;animation:spark .7s ease-out 1.6s both}
-@keyframes ringspin{to{stroke-dashoffset:-60}}
 .row.enter{animation:rowin .3s ease-out both}
 @keyframes rowin{from{opacity:0;transform:translateX(-10px)}}
 .chk.pop i{animation:tick .35s cubic-bezier(.3,1.7,.5,1)}
@@ -319,7 +320,7 @@ svg.tree .dirt{fill:#8a6a4c;transform-box:fill-box;animation:spark .7s ease-out 
 .ov.on .dlg{animation:pop .3s cubic-bezier(.3,1.4,.5,1)}
 .ov.on{animation:fadein .2s ease-out}
 @keyframes fadein{from{opacity:0}}
-#rw-i{animation:bob 2.6s ease-in-out infinite}
+#rw.on #rw-i{animation:bob 1.5s ease-in-out}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 .menu:not([hidden]){animation:menu .16s ease-out;transform-origin:top right}
 @keyframes menu{from{opacity:0;transform:scale(.94) translateY(-4px)}}

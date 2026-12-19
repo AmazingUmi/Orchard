@@ -1,12 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changes, reconcile, normCfg, prepareImport, validTree } from '../web/model.js';
+import { changes, reconcile, normCfg, prepareImport, validTree, indexTasks } from '../web/model.js';
 
 const blank = () => ({ title: '', parent: null, checks: {}, updated: 0 });
 const initial = () => ({
   tasks: { root: blank(), a: { ...blank(), parent: 'root', status: '待处理' } },
   bag: {},
   cfg: normCfg({}),
+});
+
+test('任务索引按同级次序排列，正确统计多棵树和折叠分支', () => {
+  const tasks = new Map([
+    ['leaf', { parent: 'branch', order: 0 }],
+    ['b', { parent: 'first', order: 2 }],
+    ['second', { parent: null, order: 2 }],
+    ['branch', { parent: 'first', order: 1, collapsed: true }],
+    ['c', { parent: 'first', order: 2 }],
+    ['first', { parent: null, order: 1 }],
+  ]);
+  const index = indexTasks(tasks);
+  assert.deepEqual(index.kids(null), ['first', 'second']);
+  assert.deepEqual(index.kids('first'), ['branch', 'b', 'c']);
+  assert.deepEqual(index.kids('leaf'), []);
+  assert.equal(index.root('leaf'), 'first');
+  assert.equal(index.root('second'), 'second');
+  assert.equal(index.size('first'), 5);
+  assert.equal(index.size('branch'), 2);
+  assert.equal(index.size('second'), 1);
+  tasks.get('branch').parent = 'second';
+  const moved = indexTasks(tasks);
+  assert.equal(moved.root('leaf'), 'second');
+  assert.equal(moved.size('first'), 3);
+  assert.equal(moved.size('second'), 3);
 });
 
 test('离线编辑与服务器的不同字段、嵌套勾选项和配置合并', () => {

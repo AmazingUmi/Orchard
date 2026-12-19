@@ -18,6 +18,7 @@
     "dev": "node bin/guoyuan.js --data ./.data",
     "test": "node --test",
     "test:web": "node --test qa/browser.mjs",
+    "bench:web": "node qa/performance.mjs",
     "prepublishOnly": "npm test"
   },
   "engines": {

@@ -938,3 +938,201 @@ check(
   },
   { context: { ...screenshotMobile, locale: 'en-US' } }
 );
+
+check('49 同级移动、缩进、删除撤销和远端跨树移动后层级与顺序一致', {
+  tasks: {
+    ...two.tasks,
+    root: { ...two.tasks.root, soil: { bg: '甲树背景' } },
+    second: { ...two.tasks.second, soil: { bg: '乙树背景' } },
+    c: task('分支', '拆', '待处理', { order: 2 }),
+  },
+}, async ({ p, read, post }) => {
+  const rows = () => p.locator('#left .row').evaluateAll((els) => els.map((el) => el.dataset.id));
+  await click(p, '[data-tree=root]', '.row[data-id=a] .t');
+  await p.keyboard.press('Alt+ArrowDown');
+  assert.deepEqual(await rows(), ['root', 'c', 'a']);
+  await p.keyboard.press('Tab');
+  assert.equal(await p.locator('#stage .hitb[data-id=c]').count(), 1);
+  assert.match(await p.innerText('#right .crumb'), /分支/);
+  assert.match(await p.innerText('#d-pre'), /甲树背景/);
+  await p.click('#d-del');
+  assert.deepEqual(await rows(), ['root', 'c']);
+  assert.equal(await p.locator('#stage .hit[data-id=c]').count(), 1);
+  await p.click('#toast-u');
+  assert.deepEqual(await rows(), ['root', 'c', 'a']);
+  assert.equal(await p.locator('#stage .hitb[data-id=c]').count(), 1);
+  await save(p);
+  assert.equal(read().tasks.a.parent, 'c');
+  await post({ tasks: { c: { ...read().tasks.c, parent: 'second' } } });
+  await p.waitForSelector('.row[data-id=c]', { state: 'detached' });
+  assert.deepEqual(await rows(), ['root']);
+  await click(p, '#tab-garden', '[data-tree=second]', '.row[data-id=a] .kd');
+  assert.deepEqual(await rows(), ['second', 'b', 'c', 'a']);
+  assert.match(await p.innerText('#d-pre'), /乙树 › 分支/);
+  assert.match(await p.innerText('#d-pre'), /乙树背景/);
+  assert.doesNotMatch(await p.innerText('#d-pre'), /甲树背景/);
+  await p.fill('#d-title', '新树内修改');
+  await save(p);
+  assert.equal(read().tasks.a.title, '新树内修改');
+});
+
+check('50 选择、改名和土壤编辑保留原树图，同步更新标记与标题', tree({
+  a: task('一', '派'), b: task('二', '人', '待处理', { order: 2 }),
+}), async ({ p }) => {
+  await p.click('[data-tree=root]');
+  const svg = await p.locator('#stage svg.tree').elementHandle();
+  for (const id of ['a', 'b']) {
+    await p.click('.row[data-id=' + id + '] .kd');
+    const dot = p.locator('#stage .hit[data-id=' + id + ']');
+    for (const attr of ['cx', 'cy'])
+      assert.equal(await p.getAttribute('#stage .ring', attr), await dot.getAttribute(attr));
+  }
+  await p.fill('#d-title', '新名称');
+  assert.equal(await p.textContent('#stage [data-id=b] title'), '新名称 · 待处理');
+  await p.fill('.row[data-id=a] .t', '改名 <一>');
+  assert.equal(await p.textContent('#stage [data-id=a] title'), '改名 <一> · 待处理');
+  await p.click('.row.root .t');
+  assert.equal(await p.locator('#stage .ring').count(), 0);
+  await p.fill('#d-title', '改过的课题');
+  assert.match(await p.getAttribute('#stage svg', 'aria-label'), /改过的课题/);
+  await p.fill('[data-snew=bg]', '补充背景');
+  assert.equal(await p.locator('#stage .soil.r1').count(), 1);
+  await save(p);
+  assert.ok(await svg.evaluate((el) => el === document.querySelector('#stage svg.tree')));
+});
+
+check('51 字体样式下载等待期间仍可编辑，加载完成后启用样式', one, async ({ page, read }) => {
+  const gate = Promise.withResolvers();
+  try {
+    const q = await page('', (p) => p.route('https://cdn.jsdelivr.net/**/style.css', async (route) => {
+      await gate.promise;
+      await route.fulfill({ contentType: 'text/css', body: ':root{--font-test:ready}' });
+    }));
+    await open(q);
+    await q.fill('#d-title', '字体尚未加载');
+    await save(q);
+    assert.equal(read().tasks.a.title, '字体尚未加载');
+    gate.resolve();
+    await q.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--font-test') === 'ready');
+    assert.equal(await q.inputValue('#d-title'), '字体尚未加载');
+  } finally {
+    gate.resolve();
+  }
+});
+
+check('52 首次同步不重复传输，远端实质更改仍返回完整状态', one, async ({ page, post, read }) => {
+  const responses = [];
+  const q = await page('#tree-root', async (p) => {
+    p.on('response', (r) => {
+      if (r.url().endsWith('/api/state')) responses.push(r.status());
+    });
+  });
+  assert.deepEqual(responses, [200, 204]);
+  await post({ tasks: { a: { ...read().tasks.a, title: '同步更新' } } });
+  await q.waitForFunction(() => document.querySelector('.row[data-id=a] .t')?.textContent === '同步更新');
+  assert.deepEqual(responses, [200, 204, 200]);
+});
+
+// 记录自然触发的 CSS 事件。截图会直接结束动画，所以要在断言之后再截图。
+const watchMotion = (p) => p.evaluate(() => {
+  window.motionEvents = [];
+  for (const type of ['animationstart', 'animationend']) {
+    document.addEventListener(type, (e) => {
+      const area = e.target.closest('#stage') ? 'tree' : e.target.closest('.plot') ? 'garden' :
+        e.target.closest('#rw') ? 'reward' : 'other';
+      window.motionEvents.push([type, area, e.animationName].join(' '));
+    }, true);
+  }
+});
+const motion = (p, area, name, count = 1, type = 'animationend') =>
+  p.waitForFunction(({ key, count }) => window.motionEvents.filter((event) => event === key).length >= count,
+    { key: [type, area, name].join(' '), count });
+async function assertRest(p, selector) {
+  const running = await p.locator(selector).evaluate((el) =>
+    el.getAnimations({ subtree: true }).filter((a) => a.pending || a.playState === 'running')
+      .map((a) => a.animationName || a.transitionProperty || 'WAAPI'));
+  assert.deepEqual(running, []);
+}
+
+check('53 悬停和进树后停止摆动，切换叶子只提示一次并保留选中圆环', tree({
+  a: task('一', '派'), b: task('二', '人', '待处理', { order: 2 }),
+}), async ({ p }) => {
+  await watchMotion(p);
+  await p.hover('.plot[data-tree=root]');
+  await motion(p, 'garden', 'treeSway');
+  await assertRest(p, '.plot[data-tree=root]:hover');
+  await p.click('[data-tree=root]');
+  await motion(p, 'tree', 'treeSway');
+  await assertRest(p, '#stage');
+  await p.click('.row[data-id=a] .kd');
+  await motion(p, 'tree', 'ringspin');
+  await assertRest(p, '#stage');
+  await p.click('.row[data-id=b] .kd');
+  await motion(p, 'tree', 'ringspin', 2);
+  await p.evaluate(() => {
+    for (const id of ['a', 'b']) document.querySelector('.row[data-id=' + id + '] .kd').click();
+  });
+  await motion(p, 'tree', 'ringspin', 3);
+  await assertRest(p, '#stage');
+  assert.equal(await p.evaluate(() => window.motionEvents.filter((e) => e === 'animationstart tree treeSway').length), 1);
+  assert.equal(await p.locator('#stage .ring').count(), 1);
+  for (const attr of ['cx', 'cy'])
+    assert.equal(await p.getAttribute('#stage .ring', attr), await p.getAttribute('#stage .hit[data-id=b]', attr));
+  await shot(p, 'tree-at-rest');
+  await p.click('.row.root .t');
+  assert.equal(await p.locator('#stage .ring').count(), 0);
+}, animations);
+
+check('54 播种、长枝、开花、结果和收获动效完整播放，弹窗停留时静止', {}, async ({ p }) => {
+  await watchMotion(p);
+  await p.click('[data-a=seed]');
+  await p.fill('.root .t', '课题');
+  await click(p, '[data-c=goal]', '#d-plant');
+  await motion(p, 'tree', 'sink');
+  await motion(p, 'tree', 'bumpin');
+  await p.waitForSelector('#stage .planting', { state: 'detached' });
+  await p.click('[data-a=first]');
+  await p.fill('.row.sel .t', '分支');
+  await p.click('.row.sel .add');
+  await p.fill('.row.sel .t', '成果');
+  await motion(p, 'tree', 'grow');
+  for (const status of ['待检验', '通过']) {
+    await p.evaluate(() => { window.motionEvents = []; });
+    await p.click('[data-s="' + status + '"]');
+    await motion(p, 'tree', 'leafpop');
+    await motion(p, 'tree', 'spark', 6);
+    assert.equal(await p.locator('#stage .sp').count(), 6);
+    assert.equal(await p.locator('#stage .ring').count(), 1);
+    assert.deepEqual(await p.evaluate(() => window.motionEvents.filter((e) => /ringspin|treeSway/.test(e))), []);
+    await assertRest(p, '#stage');
+  }
+  await motion(p, 'reward', 'bob');
+  await assertRest(p, '#rw.on');
+  await shot(p, 'harvest-at-rest');
+  await p.click('#rw-x');
+  assert.equal(await p.locator('#rw.on').count(), 0);
+}, animations);
+
+check('55 巡园验收保留飞果反馈，飞果移除后结果已保存', tree({
+  a: task('收取', '派', '待检验'), b: task('另一件事', '人'),
+}), async ({ p, read }) => {
+  await watchMotion(p);
+  await enter(p, 1);
+  await p.click('[data-q="通过"]');
+  await motion(p, 'other', 'fly', 1, 'animationstart');
+  await p.waitForSelector('.fly', { state: 'detached' });
+  await save(p);
+  assert.equal(read().tasks.a.status, '通过');
+}, animations);
+
+check('56 减少动态效果模式直接显示选中圆环和收获结果', one, async ({ p }) => {
+  await watchMotion(p);
+  await p.hover('.plot[data-tree=root]');
+  await open(p);
+  await p.waitForSelector('#stage .ring');
+  await p.click('[data-s="通过"]');
+  await p.waitForSelector('#rw.on');
+  await assertRest(p, '#stage');
+  await assertRest(p, '#rw.on');
+  assert.deepEqual(await p.evaluate(() => window.motionEvents), []);
+});

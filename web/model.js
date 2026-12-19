@@ -37,6 +37,29 @@ export function normCfg(d) {
 }
 export const DEFPLAN = () => TYPES.map((type, i) => ({ id: 'p' + (i + 1), type }));
 
+// 只依赖任务 ID、父节点和顺序。先从根向下确定归属，再逆序累加子树大小。
+export function indexTasks(tasks) {
+  const children = new Map(), roots = new Map(), sizes = new Map();
+  for (const [id, task] of tasks) {
+    if (!children.has(task.parent)) children.set(task.parent, []);
+    children.get(task.parent).push(id);
+  }
+  for (const ids of children.values()) ids.sort((a, b) => tasks.get(a).order - tasks.get(b).order);
+
+  const empty = Object.freeze([]);
+  const kids = (id) => children.get(id) ?? empty;
+  const order = [...kids(null)];
+  for (const id of order) {
+    roots.set(id, roots.get(tasks.get(id).parent) ?? id);
+    for (const child of kids(id)) order.push(child);
+  }
+  for (let i = order.length - 1; i >= 0; i--) {
+    const id = order[i], parent = tasks.get(id).parent;
+    if (parent != null) sizes.set(parent, (sizes.get(parent) ?? 1) + (sizes.get(id) ?? 1));
+  }
+  return { kids, root: (id) => roots.get(id), size: (id) => sizes.get(id) ?? 1 };
+}
+
 // 纯数据操作。所有行都是 JSON 对象，undefined 表示不存在的行或字段。
 const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
