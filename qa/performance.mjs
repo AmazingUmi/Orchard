@@ -1,12 +1,8 @@
 // 在每个规模下预热一次，随后保留七轮原始测量。数据只写入临时目录。
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { createApp } from '../server/server.js';
+import { createTestData, startTestApp } from './fixtures.mjs';
 
 function orchard(trees) {
   const now = Date.now();
@@ -36,16 +32,15 @@ function orchard(trees) {
 }
 
 async function measure(browser, trees) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchard-perf-'));
-  const app = createApp({ dataDir: dir, snapshots: false });
-  const ctx = await browser.newContext({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1360, height: 880 } });
-  const tasks = orchard(trees);
-  const errors = [];
+  const data = createTestData('orchard-perf-');
   try {
+    const { app, base } = await startTestApp(data, { snapshots: false });
+    const ctx = await browser.newContext({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1360, height: 880 } });
+    data.defer(() => ctx.close());
+    const tasks = orchard(trees);
+    const errors = [];
     app.db.apply({ tasks });
-    app.server.listen(0, '127.0.0.1');
-    await once(app.server, 'listening');
-    const url = 'http://127.0.0.1:' + app.server.address().port + '/';
+    const url = base + '/';
     await ctx.route('https://**/*', (route) => route.abort());
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errors.push(e.message));
@@ -130,10 +125,7 @@ async function measure(browser, trees) {
     assert.deepEqual(errors, []);
     return { tasks: Object.keys(tasks).length, median, runs, slowFontLoadMs };
   } finally {
-    await ctx.close();
-    app.server.closeAllConnections();
-    await new Promise((resolve) => app.server.close(resolve));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await data.cleanup();
   }
 }
 

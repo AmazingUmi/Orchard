@@ -10,6 +10,8 @@ npm test
 
 应用和 `npm test` 没有第三方依赖，也没有构建步骤。需要 Node.js 22.13+（用的是 Node 自带的 `node:sqlite`）。
 
+测试和性能脚本通过 [qa/fixtures.mjs](qa/fixtures.mjs) 管理临时目录。每个用例结束后，即使断言失败，也会关闭该用例的资源，删除临时数据库、快照和日志。通过 `ORCHARD_SCREENSHOTS` 指定的截图会保留。
+
 ## 浏览器回归
 
 在仓库根目录运行以下命令。测试使用独立的临时数据库和本机 Chrome，默认寻找 macOS 的 Google Chrome。其他位置可通过环境变量 `CHROME_PATH` 指定浏览器可执行文件。

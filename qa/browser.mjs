@@ -3,13 +3,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
-import { createApp } from '../server/server.js';
+import { createTestData, startTestApp } from './fixtures.mjs';
 
 const day = (d = new Date()) => d.toLocaleDateString('sv-SE');
 const shots = process.env.ORCHARD_SCREENSHOTS;
@@ -72,8 +71,8 @@ const screenshotMobile = { isMobile: true, hasTouch: true, viewport: { width: 39
 
 function check(name, initial, run, opts = {}) {
   test(name, { timeout: 30000 }, async (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchard-ui-'));
-    const app = createApp({ dataDir: dir, snapshots: false, log: () => {} });
+    const data = createTestData('orchard-ui-', t);
+    const { app, base } = await startTestApp(data, { snapshots: false });
     const errors = [],
       streams = new Set();
     app.db.apply(initial);
@@ -83,21 +82,14 @@ function check(name, initial, run, opts = {}) {
         res.on('close', () => streams.delete(res));
       }
     });
-    app.server.listen(0, '127.0.0.1');
-    await once(app.server, 'listening');
-    const url = 'http://127.0.0.1:' + app.server.address().port + '/';
+    const url = base + '/';
     const ctx = await browser.newContext({
       locale: 'zh-CN',
       reducedMotion: 'reduce',
       viewport: { width: 1360, height: 880 },
       ...opts.context,
     });
-    t.after(async () => {
-      await ctx.close();
-      app.server.closeAllConnections();
-      await new Promise((resolve) => app.server.close(resolve));
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
+    data.defer(() => ctx.close());
     await ctx.route('https://**/*', (r) => r.abort());
     await ctx.addInitScript((deny) => {
       window.copies = [];

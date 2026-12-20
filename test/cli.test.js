@@ -1,54 +1,73 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { closeServer, createTestData } from '../qa/fixtures.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/guoyuan.js', import.meta.url));
 const run = args => new Promise(r => execFile(process.execPath, [BIN, ...args], { env: { ...process.env, GUOYUAN_LANG: 'en' }, timeout: 15000 },
   (err, stdout, stderr) => r({ code: err ? err.code : 0, stdout, stderr })));
-const listen = (server, port) => new Promise(r => server.listen(port, '127.0.0.1', () => r(server.address().port)));
+async function listen(server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server.address().port;
+}
 async function freePort() {
   const s = net.createServer();
-  const port = await listen(s, 0);
-  await new Promise(r => s.close(r));
+  const port = await listen(s);
+  await closeServer(s);
   return port;
 }
 
-test('--background：启动后命令返回，服务继续运行；再开一次提示已在运行', async () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-cli-'));
+// --background 启动的是独立进程，收到 SIGTERM 后还需要时间关闭数据库和日志。
+async function stopBackground(pid) {
+  const deadline = Date.now() + 5000;
+  try {
+    process.kill(pid, 'SIGTERM');
+    while (Date.now() < deadline) {
+      await delay(25);
+      process.kill(pid, 0);
+    }
+  } catch (err) {
+    if (err.code === 'ESRCH') return;
+    throw err;
+  }
+  throw new Error(`后台测试进程 ${pid} 未按时退出`);
+}
+
+test('--background：启动后命令返回，服务继续运行；再开一次提示已在运行', async t => {
+  const { dataDir, defer } = createTestData('guoyuan-cli-', t);
   const port = await freePort();
-  const args = ['--background', '--no-open', '--no-menubar', '--port', String(port), '--data', data];
+  const args = ['--background', '--no-open', '--no-menubar', '--port', String(port), '--data', dataDir];
   const first = await run(args);
   const pid = Number(first.stdout.match(/kill (\d+)/)?.[1]);
-  try {
-    assert.equal(first.code, 0, first.stderr);
-    assert.ok(pid, first.stdout);
-    assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/health`)).json()).app, 'guoyuan');
-    const again = await run(args);
-    assert.equal(again.code, 0, again.stderr);
-    assert.match(again.stdout, /already running/);
-    assert.doesNotMatch(again.stdout, /kill \d+/);
-  } finally { if (pid) process.kill(pid); }
+  if (pid) defer(() => stopBackground(pid));
+  assert.equal(first.code, 0, first.stderr);
+  assert.ok(pid, first.stdout);
+  assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/health`)).json()).app, 'guoyuan');
+  const again = await run(args);
+  assert.equal(again.code, 0, again.stderr);
+  assert.match(again.stdout, /already running/);
+  assert.doesNotMatch(again.stdout, /kill \d+/);
 });
 
-test('--background：端口被别的程序占用时报错退出', async () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-cli-'));
+test('--background：端口被别的程序占用时报错退出', async t => {
+  const { dataDir, defer } = createTestData('guoyuan-cli-', t);
   const other = net.createServer(c => c.resume().end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'));
-  const port = await listen(other, 0);
-  try {
-    const r = await run(['--background', '--no-open', '--no-menubar', '--port', String(port), '--data', data]);
-    assert.equal(r.code, 1);
-    assert.match(r.stderr, /in use/);
-  } finally { await new Promise(r => other.close(r)); }
+  defer(() => closeServer(other));
+  const port = await listen(other);
+  const r = await run(['--background', '--no-open', '--no-menubar', '--port', String(port), '--data', dataDir]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /in use/);
 });
 
 test('--mcp 独立运行，stdout 只含协议响应，数据重启可读且不支持后台模式', async t => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-mcp-'));
-  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const { dataDir: data } = createTestData('guoyuan-mcp-', t);
   const request = (id, method, params) => ({ jsonrpc: '2.0', id, method, params });
   function exchange(...requests) {
     const lines = [
