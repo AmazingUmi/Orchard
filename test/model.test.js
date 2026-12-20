@@ -1,12 +1,64 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changes, reconcile, normCfg, prepareImport, validTree, indexTasks } from '../web/model.js';
+import {
+  changes, reconcile, normCfg, prepareImport, validTree, indexTasks,
+  blank as createTask, applyStatus, soilList, instruction,
+} from '../web/model.js';
 
 const blank = () => ({ title: '', parent: null, checks: {}, updated: 0 });
 const initial = () => ({
   tasks: { root: blank(), a: { ...blank(), parent: 'root', status: '待处理' } },
   bag: {},
   cfg: normCfg({}),
+});
+
+test('新建和导入沿用相同任务默认值，逐次派发、返工和验收不重复计数', () => {
+  const t = createTask('root', 3);
+  const imported = prepareImport({ v: 2, tasks: { b: { title: '', parent: 'root', order: 3 } } }, initial());
+  assert.deepEqual(imported.tasks.b, { ...t, created: 0, updated: 0, sentText: '' });
+  assert.equal(t.status, '待处理');
+  t.kind = '派';
+  applyStatus(t, '进行中', 10);
+  applyStatus(t, '进行中', 12);
+  applyStatus(t, '待检验', 15);
+  applyStatus(t, '返工', 20);
+  applyStatus(t, '返工', 22);
+  applyStatus(t, '进行中', 30);
+  applyStatus(t, '通过', 40);
+  applyStatus(t, '通过', 41);
+  assert.equal(t.sentAt, 10);
+  assert.deepEqual(t.sentLog, [10, 30]);
+  assert.equal(t.redoAt, 20);
+  assert.deepEqual(t.redoLog, [20]);
+  assert.equal(t.doneAt, 40);
+  applyStatus(t, '返工', 50);
+  assert.equal(t.doneAt, null);
+  assert.deepEqual(t.redoLog, [20, 50]);
+  assert.equal(t.redoAt, 50);
+  const legacy = { kind: '派', sentAt: 1, redoAt: 2 };
+  applyStatus(legacy, '进行中', 3);
+  applyStatus(legacy, '返工', 4);
+  assert.deepEqual(legacy.sentLog, [1, 3]);
+  assert.deepEqual(legacy.redoLog, [2, 4]);
+});
+
+test('派发指令包括稳定 ID、层级、检验要求和土壤，兼容旧版土壤与不可撤回提示', () => {
+  const task = { ...createTask('parent', 1), title: ' 写摘要 ', check: '核对字数' };
+  task.checks.undo = false;
+  const root = { soil: { bg: '实验\n背景', terms: '术语表', data: ' ' } };
+  const soil = soilList(root);
+  assert.deepEqual(soil.map((e) => e.k), ['bg', 'terms']);
+  const render = (r) => instruction(task, ['课题', '撰写'], r, undefined, 't42');
+  const text = render(root);
+  assert.equal(text, render({ soil }));
+  assert.match(text, /^任务：写摘要\n果园任务 ID：t42\n所属：课题 › 撰写/);
+  assert.match(text, /我会这样检验：核对字数/);
+  assert.match(text, /项目背景：\n背景：\n- 实验 背景\n术语与约定：\n- 术语表/);
+  assert.match(text, /等我确认/);
+  assert.match(text, /若已连接果园 MCP.*待检验.*由我验收/);
+  assert.doesNotMatch(instruction(task, [], root), /果园任务 ID|果园 MCP/);
+  task.checks.undo = true;
+  assert.doesNotMatch(render(root), /等我确认/);
 });
 
 test('任务索引按同级次序排列，正确统计多棵树和折叠分支', () => {

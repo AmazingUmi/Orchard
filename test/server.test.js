@@ -5,6 +5,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/server.js';
+import { openDb } from '../server/db.js';
+import { startSnapshots } from '../server/snapshot.js';
 
 async function start() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-test-'));
@@ -12,7 +14,7 @@ async function start() {
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const stop = () => new Promise(r => { app.server.closeAllConnections(); app.server.close(r); });
-  return { base, dataDir, stop };
+  return { app, base, dataDir, stop };
 }
 const post = (base, body, headers = {}) => fetch(base + '/api/batch', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
@@ -81,6 +83,62 @@ test('写入后通知本进程里的订阅者', async () => {
     await post(`http://127.0.0.1:${app.server.address().port}`, { cfg: { verifyCap: 7 } });
     assert.deepEqual(seen, [7]);
   } finally { app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); }
+});
+
+test('外部连接提交后网页收到 SSE 并可按版本重读，状态栏同步更新', async () => {
+  const { app, base, dataDir, stop } = await start();
+  const other = openDb(app.db.file);
+  try {
+    const seen = [];
+    app.onChange(b => seen.push(b.cfg.verifyCap));
+    const version = app.db.dataVersion();
+    const first = await post(base, { cfg: { verifyCap: 3 } });
+    assert.equal(app.db.dataVersion(), version);
+    const header = 'X-Orchard-Revision';
+    const before = first.headers.get(header);
+    const stream = await fetch(base + '/api/events', { signal: AbortSignal.timeout(5000) });
+    const next = other.apply({ tasks: { root: { title: '由 agent 初始化' } }, cfg: { verifyCap: 7 } }, before);
+    assert.ok(next);
+    assert.notEqual(app.db.dataVersion(), version);
+
+    let events = '';
+    for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) {
+      events += chunk;
+      if (events.includes('data: ') && events.endsWith('\n\n')) break;
+    }
+    assert.match(events, /data: {"external":true}/);
+    assert.deepEqual(seen, [3, 7]);
+    assert.equal((await post(base, { del: ['root'] }, { [header]: before })).status, 409);
+    const fresh = await fetch(base + '/api/state', { headers: { [header]: before } });
+    assert.equal(fresh.headers.get(header), next);
+    assert.equal((await fresh.json()).tasks.root.title, '由 agent 初始化');
+  } finally {
+    other.close();
+    await stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('多个快照写入者各自使用临时文件，保留其他进程正在写的内容', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-test-'));
+  const db = openDb(path.join(dataDir, 'guoyuan.db'));
+  const dir = path.join(dataDir, 'snapshots');
+  const snap = startSnapshots(db, dir);
+  try {
+    db.apply({ tasks: { t: { title: '首次写入' } } });
+    snap.ensure();
+    const file = path.join(dir, fs.readdirSync(dir)[0]);
+    fs.writeFileSync(file + '.tmp', '旧版本进程正在写入');
+    db.apply({ tasks: { t: { title: '新增进展' } } });
+    snap.run();
+    assert.equal(fs.readFileSync(file + '.tmp', 'utf8'), '旧版本进程正在写入');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks.t.title, '新增进展');
+    assert.equal(fs.readdirSync(dir).length, 2);
+  } finally {
+    snap.stop();
+    db.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });
 
 test('网页文件能取到，目录穿越被挡住', async () => {

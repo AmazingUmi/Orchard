@@ -4,7 +4,7 @@
 
 每个研究课题是一颗种子。把问题想清楚后播种，拆出来的任务长成枝叶。对每个任务，果园帮你判断它适合交给 AI agent，还是该自己动手；派给 agent 的任务，它会帮你写好指令。做完验收通过的任务会结出果子。
 
-它在你自己的电脑上运行，数据只存在本机，不需要注册账号，也不上传到任何地方。
+它在你自己的电脑上运行，数据保存在本机，不需要注册账号。若连接了 agent，调用工具时会把相应内容交给该客户端。
 
 [English](#english)
 
@@ -58,6 +58,41 @@ guoyuan --background
 
 **语言**：右上角“⋯ → 设置”里可以切换中文和英文。
 
+## 让 agent 通过 MCP 管理任务
+
+连接后，可以直接用自然语言让 agent 建计划或回写结果。
+
+> 在果园里查找“论文复现”。没有就建一棵树，按数据准备、复现实验、结果核对拆分任务。每项写清完成标准和检验方式。把可交给你的任务归为“派”，最后的结果核对留给我。这次只做计划。
+
+> 只处理我刚派发的这项任务。先按指令中的任务 ID 读取最新内容和土壤。开始时标为进行中，完成后追加结果、文件位置和检验依据，改为待检验。遇到阻塞就写下原因。
+
+在网页中点“复制指令，派出去”，把复制的内容发给 agent 即可。指令中包含稳定的任务 ID，同名任务也能区分。agent 回写后，打开的网页会自动同步。叶子任务进入“朝夕 → 巡园”等待你验收。MCP 无法设为“通过”、改写已通过的叶子、改动果仓或删除任务。
+
+**连接 Codex 时**，在 Orchard 源码目录运行一次下面的命令。它使用当前目录的版本，移动目录后需要更新配置。
+
+```sh
+codex mcp add orchard -- "$(command -v node)" "$PWD/bin/guoyuan.js" --mcp
+```
+
+若已安装支持 `--mcp` 的全局命令，也可用 `codex mcp add orchard -- guoyuan --mcp`。用 `codex mcp get orchard` 核对配置。要断开连接，运行 `codex mcp remove orchard`，果园里的数据会保留。
+
+**其他支持 stdio 的客户端**可使用以下配置，把路径换成本机的绝对路径。
+
+```json
+{
+  "mcpServers": {
+    "orchard": {
+      "command": "node",
+      "args": ["/absolute/path/to/Orchard/bin/guoyuan.js", "--mcp"]
+    }
+  }
+}
+```
+
+客户端会自行启动 MCP，无需先打开网页，也无需开放网络端口。默认共用 `~/.guoyuan`。如果网页使用了自定义目录，请在 MCP 启动参数末尾也加上 `--data` 和相同的绝对路径。想试用时可以给两边指定一个单独的空目录。
+
+**请只连接你信任的客户端。** 接入的客户端可以读取该目录下所有树、任务、检验记录、土壤和种子袋。工具返回的文字可能进入其云端模型的上下文。
+
 ## macOS 状态栏图标
 
 在 Mac 上启动果园后，状态栏会出现一个图标：空闲时是橘子，进入时段后换成对应的图形（花篮是巡园，苗是深耕，蒲公英是漫想，枝剪是修枝）。点开可以看到还剩多久，并能：
@@ -97,6 +132,7 @@ guoyuan --host 0.0.0.0
 | `--host 0.0.0.0` | 允许局域网里的其他设备访问（默认只有本机） |
 | `--data <文件夹>` | 把数据存到别的地方，比如移动硬盘 |
 | `--background` | 在后台运行，关掉终端也不退出。日志在数据文件夹的 `guoyuan.log` |
+| `--mcp` | 由 agent 客户端启动本地 stdio 服务，不打开网页。不能与 `--background` 同用 |
 | `--no-open` | 启动后不自动打开浏览器 |
 | `--no-menubar` | 不在 macOS 状态栏显示图标 |
 | `--help` | 查看所有选项 |
@@ -117,7 +153,7 @@ guoyuan --host 0.0.0.0
 
 ## English
 
-**Orchard** helps you break research work down into trees of tasks and decide which ones to hand to an AI agent and which to do yourself. It runs on your own computer and keeps your data there. There is no account and nothing is uploaded.
+**Orchard** helps you break research work down into trees of tasks and decide which ones to hand to an AI agent and which to do yourself. It runs locally and requires no account. If you connect an agent, the client receives the results of the tools it calls.
 
 ### Install and open
 
@@ -132,6 +168,20 @@ Your browser opens Orchard at http://127.0.0.1:8765. Press `Ctrl+C` in the termi
 Closing the terminal also stops Orchard. To keep it running, start it with `guoyuan --background`; quit it from the menu bar icon or with the `kill` command it prints.
 
 The interface is available in English and Chinese. Switch in **⋯ → Settings**.
+
+### Manage tasks from an agent with MCP
+
+From the Orchard source directory, register the local version with Codex once.
+
+```sh
+codex mcp add orchard -- "$(command -v node)" "$PWD/bin/guoyuan.js" --mcp
+```
+
+Other stdio clients can launch `node /absolute/path/to/Orchard/bin/guoyuan.js --mcp`. The client starts the process as needed. It uses the same local database as the web app, even when the web app is closed. If you set `--data`, use the same absolute path for both.
+
+Try asking your agent to “Find or create a tree for reproducing the paper. Break it into data preparation, experiments and review. Add acceptance criteria and leave the final review to me.” You can also paste instructions copied from Orchard. They include a task ID so the agent can read the context, append results and submit the task for review. Open pages refresh automatically. Review leaf tasks in Patrol. MCP cannot approve work, edit accepted leaves or archived trees, or delete tasks.
+
+Only connect trusted clients. They can read all tasks, project context and seed bag entries in the selected data directory. Tool results may be sent to the client's model provider.
 
 ### macOS menu bar icon
 
@@ -159,6 +209,7 @@ Review the import preview before confirming. Imports add missing items and resto
 | `--host 0.0.0.0` | Allow other devices on your network (default: this computer only). There is no password. |
 | `--data <folder>` | Keep the data somewhere else |
 | `--background` | Keep running after the terminal is closed. Output goes to `guoyuan.log` in the data folder |
+| `--mcp` | Start the stdio MCP server. Incompatible with `--background`. |
 | `--no-open` | Don't open the browser |
 | `--no-menubar` | No macOS menu bar icon |
 

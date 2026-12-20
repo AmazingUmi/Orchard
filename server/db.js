@@ -14,7 +14,15 @@ export const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 export function openDb(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 3000;');
+  db.exec('PRAGMA busy_timeout = 3000;');
+  // 多进程首次同时打开空库，切换 WAL 时的锁升级可能直接返回 SQLITE_BUSY。
+  // 先等持有写锁的进程完成，再重新检查日志模式。
+  try { db.exec('PRAGMA journal_mode = WAL;'); }
+  catch (e) {
+    if (e.errcode !== 5) throw e;
+    db.exec('BEGIN IMMEDIATE; COMMIT; PRAGMA journal_mode = WAL;');
+  }
+  db.exec('PRAGMA synchronous = NORMAL;');
   const ver = db.prepare('PRAGMA user_version').get().user_version;
   if (ver > SCHEMA_VERSION) throw new Error(`this data file was written by a newer version of Orchard (schema ${ver}); please upgrade`);
   if (ver < 1) {
@@ -28,6 +36,7 @@ export function openDb(file) {
   // 以后改表结构时，在这里按版本号往上迁移：if (ver < 2) {...}
 
   const q = {
+    dataVersion: db.prepare('PRAGMA data_version'),
     allTasks: db.prepare('SELECT id, data FROM tasks'),
     allBag: db.prepare('SELECT id, data FROM bag ORDER BY created'),
     getKv: db.prepare('SELECT v FROM kv WHERE k = ?'),
@@ -43,6 +52,8 @@ export function openDb(file) {
 
   return {
     file,
+    // 仅用于同一连接上检测其他连接的提交，跨客户端的版本校验仍用 revision。
+    dataVersion: () => q.dataVersion.get().data_version,
     state() {
       return { tasks: rows(q.allTasks), bag: rows(q.allBag), cfg: this.cfg() };
     },
@@ -80,7 +91,7 @@ export function openDb(file) {
     },
     // 与前端“备份与导入”同一种格式，可以直接导回去。
     backup() {
-      const s = this.state();
+      const { state: s } = this.snapshot();
       return { app: '果园', v: 2, at: new Date().toISOString(), tasks: s.tasks, bag: s.bag, cfg: s.cfg || {} };
     },
     close: () => db.close()

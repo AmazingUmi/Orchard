@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -44,4 +44,38 @@ test('--background：端口被别的程序占用时报错退出', async () => {
     assert.equal(r.code, 1);
     assert.match(r.stderr, /in use/);
   } finally { await new Promise(r => other.close(r)); }
+});
+
+test('--mcp 独立运行，stdout 只含协议响应，数据重启可读且不支持后台模式', async t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-mcp-'));
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const request = (id, method, params) => ({ jsonrpc: '2.0', id, method, params });
+  function exchange(...requests) {
+    const lines = [
+      request(0, 'initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'test', version: '1' }, capabilities: {} }),
+      request(undefined, 'notifications/initialized'), ...requests
+    ];
+    const stdout = execFileSync(process.execPath, [BIN, '--mcp', '--data', data], {
+      input: lines.map(m => JSON.stringify(m) + '\n').join(''), encoding: 'utf8', timeout: 5000
+    });
+    const replies = stdout.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(replies.map(r => r.id), [0, ...requests.map(m => m.id)]);
+    assert.equal(replies[0].result.serverInfo.name, 'guoyuan');
+    return replies.slice(1).map(r => r.result);
+  }
+  const [discovery] = exchange(request(1, 'tools/list'));
+  assert.ok(discovery.tools.some(tool => tool.name === 'orchard_create_tree'));
+  assert.deepEqual(fs.readdirSync(data), []);
+  const [first] = exchange(request(1, 'tools/call', { name: 'orchard_list_tasks' }));
+  assert.equal(first.structuredContent.total, 0);
+  assert.equal(fs.existsSync(path.join(data, 'snapshots')), false);
+  const [created] = exchange(request(2, 'tools/call', { name: 'orchard_create_tree', arguments: { revision: '0', title: '新树' } }));
+  assert.equal(created.structuredContent.changed, true);
+  const [read] = exchange(request(3, 'tools/call', { name: 'orchard_list_tasks' }));
+  assert.equal(read.structuredContent.items[0].id, created.structuredContent.treeId);
+  assert.equal(fs.readdirSync(path.join(data, 'snapshots')).length, 1);
+  const rejected = await run(['--mcp', '--background', '--data', data]);
+  assert.equal(rejected.code, 1);
+  assert.match(rejected.stderr, /stdio/);
+  assert.equal(rejected.stdout, '');
 });

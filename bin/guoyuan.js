@@ -10,6 +10,7 @@ const M = ZH ? {
   needVal: a => `${a} 后面要跟一个值`,
   unknown: a => `不认识的选项：${a}`,
   badPort: '端口要是 1 到 65535 之间的整数',
+  mcpBackground: 'MCP 需要连接标准输入和输出，不能和 --background 一起使用',
   dbFail: m => `打不开数据文件：${m}`,
   running: u => `果园已经在运行：${u}`,
   busy: p => `端口 ${p} 被别的程序占用了，换一个试试：guoyuan --port ${p + 1}`,
@@ -31,6 +32,7 @@ const M = ZH ? {
   -H, --host <地址>   监听的地址，默认 127.0.0.1（只有本机能打开）
                       想让手机等局域网设备访问，用 --host 0.0.0.0
   -d, --data <目录>   数据目录，默认 ~/.guoyuan（也可用环境变量 GUOYUAN_DATA）
+      --mcp           供 agent 启动的本地 MCP 服务（stdio），不启动网页
       --background    在后台运行，关掉终端也不退出
       --no-open       启动后不自动打开浏览器
       --no-menubar    不在 macOS 状态栏显示图标
@@ -42,6 +44,7 @@ const M = ZH ? {
   needVal: a => `${a} needs a value`,
   unknown: a => `Unknown option: ${a}`,
   badPort: 'The port must be a whole number from 1 to 65535',
+  mcpBackground: 'MCP requires stdio and cannot run with --background',
   dbFail: m => `Can't open the data file: ${m}`,
   running: u => `Orchard is already running: ${u}`,
   busy: p => `Port ${p} is in use by another program. Try: guoyuan --port ${p + 1}`,
@@ -63,6 +66,7 @@ Usage: guoyuan [options]
   -H, --host <addr>   Address to listen on, default 127.0.0.1 (this computer only)
                       Use --host 0.0.0.0 to open it from a phone on your network
   -d, --data <dir>    Data folder, default ~/.guoyuan (or set GUOYUAN_DATA)
+      --mcp           Run the local MCP server over stdio without the web app
       --background    Keep running after the terminal is closed
       --no-open       Don't open the browser after starting
       --no-menubar    Don't show the macOS menu bar icon
@@ -100,14 +104,16 @@ function parse(argv) {
     if (a === '-p' || a === '--port') o.port = Number(val());
     else if (a === '-H' || a === '--host') o.host = val();
     else if (a === '-d' || a === '--data') o.data = path.resolve(val().replace(/^~(?=$|\/)/, os.homedir()));
+    else if (a === '--mcp') o.mcp = true;
     else if (a === '--background') o.background = true;
     else if (a === '--no-open') o.open = false;
     else if (a === '--no-menubar') o.menubar = false;
     else if (a === '-v' || a === '--version') { console.log(pkg.version); process.exit(0); }
     else if (a === '-h' || a === '--help') { console.log(M.help(pkg.version)); process.exit(0); }
-    else { console.error(M.unknown(a) + '\n'); console.log(M.help(pkg.version)); process.exit(1); }
+    else { console.error(M.unknown(a) + '\n' + M.help(pkg.version)); process.exit(1); }
   }
   if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) { console.error(M.badPort); process.exit(1); }
+  if (o.mcp && o.background) { console.error(M.mcpBackground); process.exit(1); }
   return o;
 }
 
@@ -151,46 +157,75 @@ function startInBackground(dataDir) {
 }
 
 const o = parse(process.argv.slice(2));
-if (o.background && !isBackground) await startInBackground(o.data);
-const local = ['127.0.0.1', 'localhost', '::1'].includes(o.host);
-const url = `http://${local ? '127.0.0.1' : 'localhost'}:${o.port}/`;
+if (o.mcp) await startMcp();
+else await startWeb();
 
-const { createApp } = await import('../server/server.js');
-let app;
-try { app = createApp({ dataDir: o.data, host: o.host }); }
-catch (e) { console.error(M.dbFail(e.message)); process.exit(1); }
+async function startMcp() {
+  // stdout 只给 MCP。客户端关闭 stdin 后等响应写完再退出。
+  const { serveMcp } = await import('../server/mcp.js');
+  const { tools, callTool } = await import('../server/tools.js');
+  const { openDb } = await import('../server/db.js');
+  const { startSnapshots } = await import('../server/snapshot.js');
+  let db, snapshots;
+  try {
+    await serveMcp({
+      version: pkg.version, tools,
+      call(name, args) {
+        db ??= openDb(path.join(o.data, 'guoyuan.db'));
+        // 只读会话不刷新或轮换用户的备份。
+        if (!tools.find(t => t.name === name).annotations.readOnlyHint)
+          snapshots ??= startSnapshots(db, path.join(o.data, 'snapshots'), { log: console.error });
+        const result = callTool(db, name, args);
+        if (result.changed) snapshots.ensure();
+        return result;
+      }
+    });
+  } catch (e) { console.error(e.message); process.exitCode = 1; }
+  finally { snapshots?.stop(); db?.close(); }
+}
 
-app.server.on('error', async e => {
-  if (e.code === 'EADDRINUSE') {
-    try {
-      const r = await fetch(`http://127.0.0.1:${o.port}/api/health`);
-      if ((await r.json()).app === 'guoyuan') { console.log(M.running(url)); if (o.open) openBrowser(url); process.exit(0); }
-    } catch {}
-    console.error(M.busy(o.port));
-  } else console.error(M.startFail(e.message));
-  process.exit(1);
-});
+async function startWeb() {
+  if (o.background && !isBackground) await startInBackground(o.data);
+  const local = ['127.0.0.1', 'localhost', '::1'].includes(o.host);
+  const url = `http://${local ? '127.0.0.1' : 'localhost'}:${o.port}/`;
 
-let menubar = null;
-app.server.listen(o.port, o.host, async () => {
-  console.log(`\n  🍊 ${M.started(url)}`);
-  if (!local) {
-    const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
-    for (const ip of ips) console.log(`     ${M.lan(`http://${ip}:${o.port}/`)}`);
-    console.log(`     ${M.lanWarn}`);
-  }
-  console.log(`     ${M.data(path.join(o.data, 'guoyuan.db'))}`);
-  const icon = o.menubar && process.platform === 'darwin';
-  console.log(`     ${isBackground ? M.bgHint(process.pid, icon) : M.stopHint}\n`);
-  if (o.open) openBrowser(url);
-  if (icon) {
-    const { startMenubar } = await import('../mac/menubar.js');
-    menubar = startMenubar({ getCfg: app.db.cfg, zh: ZH, url, open: openBrowser, onQuit: () => stop(), onError: m => console.error(M.menubarFail(m)) });
-    app.onChange(b => { if (b.cfg) menubar.update(); });
-  }
-  if (isBackground) process.send?.('ready', () => {});
-});
+  const { createApp } = await import('../server/server.js');
+  let app;
+  try { app = createApp({ dataDir: o.data, host: o.host }); }
+  catch (e) { console.error(M.dbFail(e.message)); process.exit(1); }
 
-const stop = () => { console.log('\n' + M.stopped); menubar?.stop(); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), 300).unref(); };
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
+  app.server.on('error', async e => {
+    if (e.code === 'EADDRINUSE') {
+      try {
+        const r = await fetch(`http://127.0.0.1:${o.port}/api/health`);
+        if ((await r.json()).app === 'guoyuan') { console.log(M.running(url)); if (o.open) openBrowser(url); process.exit(0); }
+      } catch {}
+      console.error(M.busy(o.port));
+    } else console.error(M.startFail(e.message));
+    process.exit(1);
+  });
+
+  let menubar = null;
+  app.server.listen(o.port, o.host, async () => {
+    console.log(`\n  🍊 ${M.started(url)}`);
+    if (!local) {
+      const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
+      for (const ip of ips) console.log(`     ${M.lan(`http://${ip}:${o.port}/`)}`);
+      console.log(`     ${M.lanWarn}`);
+    }
+    console.log(`     ${M.data(path.join(o.data, 'guoyuan.db'))}`);
+    const icon = o.menubar && process.platform === 'darwin';
+    console.log(`     ${isBackground ? M.bgHint(process.pid, icon) : M.stopHint}\n`);
+    if (o.open) openBrowser(url);
+    if (icon) {
+      const { startMenubar } = await import('../mac/menubar.js');
+      menubar = startMenubar({ getCfg: app.db.cfg, zh: ZH, url, open: openBrowser, onQuit: () => stop(), onError: m => console.error(M.menubarFail(m)) });
+      app.onChange(b => { if (b.cfg) menubar.update(); });
+    }
+    if (isBackground) process.send?.('ready', () => {});
+  });
+
+  const stop = () => { console.log('\n' + M.stopped); menubar?.stop(); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), 300).unref(); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}

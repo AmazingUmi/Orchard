@@ -30,6 +30,8 @@ const EN = {
 '术语与约定':'Terms & conventions','领域术语、变量命名、格式要求':'Domain terms, variable names, formatting rules',
 '数据与文件':'Data & files','数据在哪、什么格式、代码仓库':'Where the data lives, its format, code repositories',
 '未命名':'Untitled',
+'果园任务 ID：':'Orchard task ID: ',
+'若已连接果园 MCP，先核对任务 ID。完成后把结果和检验依据追加到这项任务的记录，状态改为“待检验”，由我验收。':'If connected to Orchard via MCP, first verify the task ID. When finished, append the results and verification evidence to the task log and set the status to “To review” (待检验) for my review.',
 '任务：':'Task: ','所属：':'Part of: ','为什么做：':'Why: ','完成标准：':'Done when: ','我会这样检验：':'How I will check it: ','输入 / 背景：':'Input / background: ','项目背景：':'Project background:','{0}：':'{0}:',
 '开始前，请先用几句话复述你对任务的理解和打算怎么做；有不清楚的地方先问我，不要猜。':'Before you start, restate in a few sentences how you understand the task and how you plan to do it. If anything is unclear, ask me instead of guessing.',
 '涉及覆盖、提交、发送这类不可撤回的操作时，停在最后一步，等我确认。':'For anything irreversible, such as overwriting, submitting or sending, stop before the last step and wait for my confirmation.',

@@ -13,11 +13,17 @@ export function startSnapshots(db, dir, { keep = 30, log = () => {} } = {}) {
       const file = today();
       const c = db.counts();
       if (!c.tasks && !c.bag) return;
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(db.backup(), null, 1));
-      fs.renameSync(tmp, file);
+      // 网页和 MCP 进程可能同时刷新当天的快照，各自写完后再原子替换。
+      const tmp = file + '.' + process.pid + '.tmp';
+      try {
+        fs.writeFileSync(tmp, JSON.stringify(db.backup(), null, 1));
+        fs.renameSync(tmp, file);
+      } catch (e) {
+        fs.rmSync(tmp, { force: true });
+        throw e;
+      }
       const old = fs.readdirSync(dir).filter(f => /^guoyuan-\d{4}-\d\d-\d\d\.json$/.test(f)).sort().reverse().slice(keep);
-      for (const f of old) fs.unlinkSync(path.join(dir, f));
+      for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
     } catch (e) { log('Snapshot failed: ' + e.message); }
   };
   run();

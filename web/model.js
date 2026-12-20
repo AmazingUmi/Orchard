@@ -1,3 +1,96 @@
+// 网页与 MCP 共用同一套任务字段、统计和派发指令。存储值始终用中文。
+export const KINDS = ['派', '人', '想', '拆'];
+export const STATUS = ['待处理', '进行中', '待检验', '通过', '返工', '搁置'];
+export const SOIL_LABELS = { bg: '背景', tried: '试过的路', terms: '术语与约定', data: '数据与文件' };
+export const SOIL_KEYS = Object.keys(SOIL_LABELS);
+
+export function blank(parent, order, now = Date.now()) {
+  return {
+    title: '', parent: parent || null, order: order || 0, kind: '', status: '待处理',
+    checks: { goal: false, ctx: false, verify: false, undo: true, learn: false },
+    why: '', done: '', check: '', input: '', log: '', cause: '', collapsed: false,
+    created: now, updated: now,
+  };
+}
+
+export const isPlanted = (task, childCount) => task.planted ?? (childCount > 0 || !!task.checks?.goal);
+
+export function suggestTask(task, childCount) {
+  const c = task.checks || {};
+  if (!task.parent && !isPlanted(task, childCount))
+    return { kind: '想', action: '还是一颗种子', reason: '把研究问题想清楚，就可以播种' };
+  if (childCount) return { kind: null, action: '已经长出枝叶', reason: '看下面的子任务' };
+  if (!task.parent) return { kind: null, action: '刚发芽', reason: '往下拆出第一个任务' };
+  if (!c.goal) return { kind: '想', action: '先想清楚', reason: '目标还说不清，先别派' };
+  if (c.learn) return { kind: '人', action: '自己做', reason: '这是你要练的能力' };
+  if (!c.verify) return { kind: '拆', action: '继续拆', reason: '拆到每一步都好检验；拆不动就自己做' };
+  if (!c.ctx) return { kind: '派', action: '可以派，先补背景', reason: '把整棵树都要用的背景写进土壤' };
+  if (!c.undo) return { kind: '派', action: '可以派，最后一步你来', reason: '不可撤回的动作留给自己' };
+  return { kind: '派', action: '可以直接派给 agent', reason: '目标清楚、好检验、能撤回' };
+}
+
+export function applyStatus(t, status, now = Date.now(), previousKind = t.kind) {
+  const previous = t.status;
+  t.status = status;
+  t.doneAt = status === '通过' ? t.doneAt || now : null;
+  // 旧版只保存过一次派发或返工的时间。首次追加日志时把它一起保留。
+  const append = (log, first) => [...(log?.length ? log : first ? [first] : []), now];
+  if (status === '进行中' && t.kind === '派' && (previous !== status || previousKind !== '派')) {
+    t.sentLog = append(t.sentLog, t.sentAt);
+    t.sentAt ??= now;
+  }
+  if (status === '返工' && previous !== status) {
+    t.redoLog = append(t.redoLog, t.redoAt);
+    t.redoAt = now;
+  }
+}
+
+export const sessionEnd = (start, end) => end || (start ? start + 4 * 36e5 : null);
+export const canTime = (task, today, childCount) =>
+  task?.kind === '人' && task.plan && task.plan <= today && !['通过', '搁置'].includes(task.status) && !childCount;
+
+export function recordTime(task, timer, blockEnd, at = Date.now()) {
+  const end = Math.min(at, timer.e || Infinity, blockEnd || Infinity);
+  const minutes = Math.max(0, Math.round((end - timer.s) / 6e4));
+  if (task && minutes > 0) {
+    task.spent = (task.spent || 0) + minutes;
+    task.timeLog = [...(task.timeLog || []), { s: timer.s, e: end }];
+  }
+  return minutes;
+}
+
+export function soilList(t) {
+  const soil = t?.soil;
+  if (Array.isArray(soil)) return soil.filter((e) => e && typeof e.text === 'string');
+  if (!soil || typeof soil !== 'object') return [];
+  return SOIL_KEYS.filter((k) => String(soil[k] || '').trim())
+    .map((k) => ({ id: 's' + k, k, text: String(soil[k]) }));
+}
+
+const zh = (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
+export function instruction(t, ancestorTitles, root, tt = zh, id) {
+  const lines = [tt('任务：') + (t.title?.trim() || tt('未命名'))];
+  if (id) lines.push(tt('果园任务 ID：') + id);
+  if (ancestorTitles.length) lines.push(tt('所属：') + ancestorTitles.join(' › '));
+  for (const [key, label] of [
+    ['why', '为什么做：'], ['done', '完成标准：'], ['check', '我会这样检验：'], ['input', '输入 / 背景：'],
+  ]) {
+    if (t[key]?.trim()) lines.push('', tt(label) + t[key].trim());
+  }
+  const soil = soilList(root).filter((e) => e.text.trim());
+  if (soil.length && t.parent) {
+    lines.push('', tt('项目背景：'));
+    for (const k of SOIL_KEYS) {
+      const entries = soil.filter((e) => e.k === k);
+      if (entries.length) lines.push(tt('{0}：', tt(SOIL_LABELS[k])), ...entries.map((e) => '- ' + e.text.trim().replace(/\n+/g, ' ')));
+    }
+  }
+  lines.push('', tt('开始前，请先用几句话复述你对任务的理解和打算怎么做；有不清楚的地方先问我，不要猜。'));
+  if (!t.checks?.undo) lines.push(tt('涉及覆盖、提交、发送这类不可撤回的操作时，停在最后一步，等我确认。'));
+  if (id) lines.push(tt('若已连接果园 MCP，先核对任务 ID。完成后把结果和检验依据追加到这项任务的记录，状态改为“待检验”，由我验收。'));
+  return lines.join('\n');
+}
+
 export const TYPES = ['patrol', 'deep', 'muse', 'prune'];
 const DEF = { verifyCap: 5, durs: { patrol: 30, deep: 120, muse: 60, prune: 30 }, plans: {} };
 export function normCfg(d) {
@@ -148,10 +241,10 @@ function validTask(t, legacy) {
     typeof t.title === 'string' &&
     (!legacy || ['parent', 'status', 'created', 'checks'].some((k) => Object.hasOwn(t, k))) &&
     (t.parent == null || t.parent === '' || typeof t.parent === 'string') &&
-    (t.kind == null || ['', '派', '人', '想', '拆'].includes(t.kind)) &&
+    (t.kind == null || t.kind === '' || KINDS.includes(t.kind)) &&
     ['spent', 'size', 'order'].every((k) => t[k] == null || Number.isFinite(t[k])) &&
     (t.plan == null || typeof t.plan === 'string') &&
-    (t.status == null || ['待处理', '进行中', '待检验', '通过', '返工', '搁置'].includes(t.status)) &&
+    (t.status == null || STATUS.includes(t.status)) &&
     ['doneAt', 'created', 'updated', 'sentAt', 'redoAt'].every((k) => t[k] == null || timestamp(t[k])) &&
     ['sentLog', 'redoLog'].every((k) => t[k] == null || (Array.isArray(t[k]) && t[k].every(timestamp))) &&
     (t.timeLog == null ||
@@ -161,7 +254,7 @@ function validTask(t, legacy) {
 }
 
 // 仅准备导入内容，预览和确认前不写入正在使用的对象。
-export function prepareImport(data, current, blank) {
+export function prepareImport(data, current, blankTask = blank) {
   if (!object(data)) return null;
   const full = data.v === 2 && object(data.tasks);
   if (!full && ('v' in data || !Object.keys(data).length)) return null;
@@ -183,7 +276,7 @@ export function prepareImport(data, current, blank) {
       skip++;
       continue;
     }
-    const defaults = blank(null, 0);
+    const defaults = blankTask(null, 0);
     // 预览和确认之间，缺少时间戳的旧数据也应产生相同的候选内容。
     defaults.created = defaults.updated = 0;
     const row = { ...defaults, ...t, parent: t.parent || null, checks: { ...defaults.checks, ...t.checks } };

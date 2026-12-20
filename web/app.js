@@ -1,4 +1,8 @@
-import { reconcile, changes, same, prepareImport, validTree, TYPES, DEFPLAN, normCfg, indexTasks } from './model.js';
+import {
+  reconcile, changes, same, prepareImport, validTree, TYPES, DEFPLAN, normCfg, indexTasks,
+  KINDS, STATUS, SOIL_KEYS, SOIL_LABELS, blank, applyStatus, soilList, instruction as taskInstruction,
+  sessionEnd, canTime, recordTime, isPlanted, suggestTask,
+} from './model.js';
 const $=s=>document.querySelector(s);
 const RM=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 const vt=fn=>{if(document.startViewTransition&&!RM()){try{document.startViewTransition(fn);return}catch(e){}}fn()};
@@ -11,7 +15,6 @@ function flyFruit(el,kind){if(RM()||!el)return;const r=el.getBoundingClientRect(
 let pane='ov',pick=null,PV=false,hero=null,entering=false,justAdded=null,lastHarvest=null;
 const seenL=new Map(),seenB=new Map();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KINDS=['派','人','想','拆'];
 const KC={派:'kp',人:'kr',想:'kx',拆:'kc'};
 const KI={
 '派':'<path class="f" d="M5.4 10.4h8.4l-.9 8.6c-.1.8-.7 1.3-1.5 1.3H7.8c-.8 0-1.4-.5-1.5-1.3z"/><path d="M5.4 12.2c-2.6 0-3 4.6-.1 4.8"/><path d="M6.2 10.4c.6-2.2 6.2-2.2 6.8 0"/><path d="M13.3 15.2l5.2-5.6"/><path class="f" d="M17.5 8.4l3-1.2-1.2 3z"/><circle class="d" cx="21.2" cy="11.2" r=".8"/><circle class="d" cx="20" cy="13.2" r=".75"/><circle class="d" cx="21.8" cy="14.5" r=".65"/>',
@@ -31,12 +34,11 @@ prune:'<path d="M3.8 20.2C8.6 15.8 12.2 12.8 16 10.8"/><path d="M15 9.4l1.9 2.9"
 const bIcon=t=>BI[t]?`<svg class="ki bi bi-${t}" viewBox="0 0 24 24" aria-hidden="true"><g filter="url(#inks)">${BI[t]}</g></svg>`:'';
 const kIcon=k=>KI[k]?`<svg class="ki i-${KC[k]}" viewBox="0 0 24 24" aria-hidden="true"><g filter="url(#inks)">${KI[k]}</g></svg>`:'';
 const KHINT={派:tt('交给 agent'),人:tt('自己做'),想:tt('先想清楚'),拆:tt('继续拆')};
-const STATUS=['待处理','进行中','待检验','通过','返工','搁置'];
 const CHECKS=[['goal',tt('目标清楚')],['ctx',tt('背景充分')],['verify',tt('容易检验')],['undo',tt('可以撤回')],['learn',tt('需要亲手练')]];
 const CAUSES={指令不清:tt('补上目的和完成标准；反复出现的问题，记进你的指令模板。'),背景缺失:tt('把缺的信息补进这棵树的土壤，之后整棵树的任务派发时都会带上。'),能力不足:tt('拆得更细再派，或者改成“人”，自己做。'),目标本身变了:tt('回到上级任务重新想；不再需要的子任务改为“搁置”。')};
 const LS='zhiye.tasks.v1',LS2='zhiye.cfg.v1',LS3='zhiye.bag.v1';
-const SOIL=[['bg',tt('背景'),tt('这个课题的来龙去脉、已经知道的事')],['tried',tt('试过的路'),tt('试过什么、为什么没用，免得 agent 再提')],['terms',tt('术语与约定'),tt('领域术语、变量命名、格式要求')],['data',tt('数据与文件'),tt('数据在哪、什么格式、代码仓库')]];
-const soilList=t=>{const o=t?.soil;if(Array.isArray(o))return o.filter(e=>e&&typeof e.text==='string');if(o&&typeof o==='object')return SOIL.filter(([k])=>String(o[k]||'').trim()).map(([k])=>({id:'s'+k,k,text:String(o[k])}));return[]};
+const SOIL_HINTS={bg:tt('这个课题的来龙去脉、已经知道的事'),tried:tt('试过什么、为什么没用，免得 agent 再提'),terms:tt('领域术语、变量命名、格式要求'),data:tt('数据在哪、什么格式、代码仓库')};
+const SOIL=SOIL_KEYS.map(k=>[k,tt(SOIL_LABELS[k]),SOIL_HINTS[k]]);
 const soilN=rid=>soilList(T.get(rid)).filter(e=>e.text.trim()).length;
 const soilC=n=>n>=4?'soil r2':n?'soil r1':'soil';
 let cfg=normCfg({});
@@ -45,7 +47,6 @@ let B=new Map(),T=new Map(),sel=null,view='garden',cur=null,mode='loading',loade
 let ft=null;
 
 const nid=()=>'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const blank=(parent,order)=>({title:'',parent:parent||null,order:order||0,kind:'',status:'待处理',checks:{goal:false,ctx:false,verify:false,undo:true,learn:false},why:'',done:'',check:'',input:'',log:'',cause:'',collapsed:false,created:Date.now(),updated:Date.now()});
 // 只有增删、换父节点、调整顺序和载入新快照会改变索引。文字和状态编辑可沿用它。
 let treeIndex=null;
 const structure=()=>treeIndex??=indexTasks(T);
@@ -76,33 +77,11 @@ const archived=rid=>!!T.get(rid)?.archived;
 const liveRoots=()=>kids(null).filter(r=>!archived(r));
 const hueOf=rid=>hs(rid)%360;
 const ttag=rid=>`<span class="ttag" style="--h:${hueOf(rid)}" title="${esc(name(rid))}">${esc(name(rid))}</span>`;
-const planted=id=>{const t=T.get(id);return t.planted??(kids(id).length>0||!!t.checks?.goal)};
+const planted=id=>isPlanted(T.get(id),kids(id).length);
+const suggest=id=>suggestTask(T.get(id),kids(id).length);
 
-function suggest(id){
-  const t=T.get(id),c=t.checks||{};
-  if(!t.parent&&!planted(id))return{k:'想',a:'还是一颗种子',b:'把研究问题想清楚，就可以播种'};
-  if(kids(id).length)return{k:null,a:'已经长出枝叶',b:'看下面的子任务'};
-  if(!t.parent)return{k:null,a:'刚发芽',b:'往下拆出第一个任务'};
-  if(!c.goal)return{k:'想',a:'先想清楚',b:'目标还说不清，先别派'};
-  if(c.learn)return{k:'人',a:'自己做',b:'这是你要练的能力'};
-  if(!c.verify)return{k:'拆',a:'继续拆',b:'拆到每一步都好检验；拆不动就自己做'};
-  if(!c.ctx)return{k:'派',a:'可以派，先补背景',b:'把整棵树都要用的背景写进土壤'};
-  if(!c.undo)return{k:'派',a:'可以派，最后一步你来',b:'不可撤回的动作留给自己'};
-  return{k:'派',a:'可以直接派给 agent',b:'目标清楚、好检验、能撤回'};
-}
 function instruction(id){
-  const t=T.get(id),p=anc(id).map(name);
-  const L=[tt('任务：')+name(id)];
-  if(p.length)L.push(tt('所属：')+p.join(' › '));
-  if(t.why.trim())L.push('',tt('为什么做：')+t.why.trim());
-  if(t.done.trim())L.push('',tt('完成标准：')+t.done.trim());
-  if(t.check.trim())L.push('',tt('我会这样检验：')+t.check.trim());
-  if(t.input.trim())L.push('',tt('输入 / 背景：')+t.input.trim());
-  const so=soilList(T.get(rootOf(id))).filter(e=>e.text.trim());
-  if(so.length&&t.parent){L.push('',tt('项目背景：'));for(const[k,l]of SOIL){const es=so.filter(e=>e.k===k);if(es.length)L.push(tt('{0}：',l),...es.map(e=>'- '+e.text.trim().replace(/\n+/g,' ')))}}
-  L.push('',tt('开始前，请先用几句话复述你对任务的理解和打算怎么做；有不清楚的地方先问我，不要猜。'));
-  if(!t.checks?.undo)L.push(tt('涉及覆盖、提交、发送这类不可撤回的操作时，停在最后一步，等我确认。'));
-  return L.join('\n');
+  return taskInstruction(T.get(id),anc(id).map(name),T.get(rootOf(id)),tt,id);
 }
 
 /* ---------- drawing ---------- */
@@ -775,7 +754,7 @@ ${t.sentText?`<details class="sent-copy"><summary>${tt('上次派发的指令')}
 function refreshD(){
   const id=sel,t=T.get(id);if(!t)return;
   const box=$('#d-sug');
-  if(box){const s=suggest(id);box.innerHTML=`<span class="kd ${KC[s.k]||''}">${s.k?kIcon(s.k):'⋯'}</span><p>${esc(tt(s.a))}</p>${s.a==='可以派，先补背景'?`<button class="mini" data-gosoil>${SOILI}${tt('补土壤')}</button>`:''}${s.k&&s.k!==t.kind&&t.parent?`<button class="mini ok" id="d-take">${tt('归为“{0}”',esc(tt(s.k)))}</button>`:''}`}
+  if(box){const s=suggest(id);box.innerHTML=`<span class="kd ${KC[s.kind]||''}">${s.kind?kIcon(s.kind):'⋯'}</span><p>${esc(tt(s.action))}</p>${s.action==='可以派，先补背景'?`<button class="mini" data-gosoil>${SOILI}${tt('补土壤')}</button>`:''}${s.kind&&s.kind!==t.kind&&t.parent?`<button class="mini ok" id="d-take">${tt('归为“{0}”',esc(tt(s.kind)))}</button>`:''}`}
   const pl=$('#d-plant');if(pl)pl.disabled=!t.checks?.goal;
   const ins=$('#d-ins');if(ins){ins.hidden=t.kind!=='派';refreshInstruction()}
 }
@@ -848,7 +827,7 @@ R.addEventListener('click',e=>{
     if(view!=='tend'){sel=rid;setView('tend',rid)}else renderAll();
     plantAnim();toast(tt('种下了'));
     return}
-  if(b.id==='d-take'){setKind(suggest(sel).k);return}
+  if(b.id==='d-take'){setKind(suggest(sel).kind);return}
   if(b.id==='d-tobag'){seedToBag(sel);return}
   if(b.id==='d-closebr'){t.closed=Date.now();save(sel);renderDetail();if(view==='tend')renderTend();toast(tt('「{0}」结完了',name(sel)));return}
   if(b.id==='d-reopen'){t.closed=null;save(sel);renderDetail();if(view==='tend')renderTend();return}
@@ -910,18 +889,7 @@ function celebrate(rid){
 function setStatus(id,s){
   if(!T.has(id))return;
   const rr=rootOf(id),was=ripe(rr),brs=anc(id).filter(a=>T.get(a).parent),wasB=new Map(brs.map(a=>[a,ripe(a)]));
-  const t=T.get(id),previous=t.status,now=Date.now();
-  t.status=s;
-  t.doneAt=s==='通过'?(t.doneAt||now):null;
-  const append=(log,first)=>[...(log?.length?log:first?[first]:[]),now];
-  if(s==='进行中'&&t.kind==='派'&&previous!=='进行中'){
-    t.sentLog=append(t.sentLog,t.sentAt);
-    t.sentAt??=now;
-  }
-  if(s==='返工'&&previous!=='返工'){
-    t.redoLog=append(t.redoLog,t.redoAt);
-    t.redoAt=now;
-  }
+  applyStatus(T.get(id),s);
   save(id);
   if(id===sel){document.querySelectorAll('[data-s]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.s===s));const c=$('#d-cause');if(c)c.hidden=s!=='返工'}
   regrow(id);
@@ -985,12 +953,12 @@ const tsOf=h=>{
   if(d.getTime()<focusStart-6e4&&ymd(new Date(sessEnd()))!==focusDay)d.setDate(d.getDate()+1);
   return d.getTime();
 };
-function sessEnd(){if(focusEnd)return focusEnd;return focusStart?focusStart+4*36e5:null}
+const sessEnd=()=>sessionEnd(focusStart,focusEnd);
 const capOf=()=>Math.min(curT?.e||Infinity,sessEnd()||Infinity);
 const curMin=()=>curT?Math.max(0,Math.floor((Math.min(Date.now(),capOf())-curT.s)/6e4)):0;
 function stopTask(at){
-  if(!curT)return 0;const id=curT.id,t=T.get(id),end=Math.min(at??Date.now(),capOf()),m=Math.max(0,Math.round((end-curT.s)/6e4));
-  if(t&&m>0){t.spent=(t.spent||0)+m;t.timeLog=[...(t.timeLog||[]),{s:curT.s,e:end}];save(id)}
+  if(!curT)return 0;const id=curT.id,t=T.get(id),m=recordTime(t,curT,sessEnd(),at);
+  if(t&&m>0)save(id);
   curT=null;saveFocus();return m;
 }
 // 计时属于开始那一天的时段。切换视图、修改任务、跨日和刷新走同一个结算入口。
@@ -1002,8 +970,7 @@ function reconcileTimer(){
   let changed=false;
   if(curT){
     const {id}=curT,t=T.get(id);
-    const eligible=active?.type==='deep'&&t?.kind==='人'&&t.plan&&t.plan<=ymd(new Date())&&
-      !['通过','搁置'].includes(t.status)&&!kids(id).length;
+    const eligible=active?.type==='deep'&&canTime(t,ymd(new Date()),kids(id).length);
     if(!eligible||expired||stale){
       const m=stopTask();
       if(expired&&t)toast(tt('到点了，「{0}」自动停下，记了 {1}',name(id),fmtMin(m)));
@@ -1412,7 +1379,7 @@ $('#ov-i').onclick=()=>{
   const text=$('#ov-t').value;
   let data;
   try{data=JSON.parse(text)}catch{}
-  const incoming=prepareImport(data,current(),blank);
+  const incoming=prepareImport(data,current());
   if(!incoming){toast(tt('这段文字不是有效的备份'));return}
   const n=Object.keys(incoming.tasks).length,nb=Object.keys(incoming.bag).length;
   const timing=incoming.cfg&&!same(cfg.focus??null,incoming.cfg.focus);
@@ -1430,7 +1397,7 @@ $('#ov-confirm').onclick=()=>{
   if(!preview)return;
   const {text,incoming,n,nb}=preview;
   // 预览期间的同步也可能改变重复项或父子关系，确认时重新校验。
-  if(text!==$('#ov-t').value||!same(incoming,prepareImport(JSON.parse(text),current(),blank))){
+  if(text!==$('#ov-t').value||!same(incoming,prepareImport(JSON.parse(text),current()))){
     $('#ov-i').click();return
   }
   const {tasks,bag,cfg:settings,skip}=incoming;

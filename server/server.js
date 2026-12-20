@@ -24,6 +24,24 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
   };
   const broadcast = msg => { const line = `data: ${JSON.stringify(msg)}\n\n`; for (const c of clients) c.write(line); };
 
+  // MCP 和其他服务进程可以直接写同一数据库。只在有人订阅时检查，
+  // 一次通知让网页按原有版本机制重读。本连接的提交不会改变 data_version。
+  let version = db.dataVersion();
+  const watch = setInterval(() => {
+    if (!clients.size && !listeners.size) return;
+    try {
+      const next = db.dataVersion();
+      if (next === version) return;
+      broadcast({ external: true });
+      if (listeners.size) {
+        const cfg = db.cfg();
+        for (const fn of listeners) fn({ external: true, cfg });
+      }
+      version = next;
+    } catch (e) { log('Sync failed: ' + e.message); }
+  }, 1000);
+  watch.unref();
+
   const readBody = req => new Promise((ok, fail) => {
     const chunks = []; let n = 0;
     req.on('data', c => { n += c.length; if (n > MAX_BODY) { fail(Object.assign(new Error('too large'), { code: 413 })); req.destroy(); } else chunks.push(c); });
@@ -96,6 +114,6 @@ export function createApp({ dataDir, host = '127.0.0.1', log = console.log, snap
     }
   });
 
-  server.on('close', () => { snap?.stop(); for (const c of clients) c.end(); db.close(); });
+  server.on('close', () => { clearInterval(watch); snap?.stop(); for (const c of clients) c.end(); db.close(); });
   return { server, db, onChange: fn => { listeners.add(fn); } };
 }

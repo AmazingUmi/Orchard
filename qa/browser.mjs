@@ -5,7 +5,9 @@ import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createApp } from '../server/server.js';
 
@@ -1135,4 +1137,53 @@ check('56 减少动态效果模式直接显示选中圆环和收获结果', one,
   await assertRest(p, '#stage');
   await assertRest(p, '#rw.on');
   assert.deepEqual(await p.evaluate(() => window.motionEvents), []);
+});
+
+check('57 网页派发后 MCP 按 ID 回写，网页自动收到结果并验收', one, async ({ p, app, read }) => {
+  await open(p);
+  await p.fill('[data-f=log]', '原记录');
+  await p.click('#d-copy');
+  await save(p);
+  const text = await p.evaluate(() => window.copies[0]);
+  const id = text.match(/^果园任务 ID：(.+)$/m)?.[1];
+  assert.equal(id, 'a');
+
+  const bin = path.join(import.meta.dirname, '..', 'bin', 'guoyuan.js');
+  const child = spawn(process.execPath, [bin, '--mcp', '--data', path.dirname(app.db.file)], {
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
+  });
+  const closed = once(child, 'close');
+  const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const send = (id, method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  const request = async (id, method, params) => {
+    send(id, method, params);
+    const { value } = await replies.next();
+    const reply = JSON.parse(value);
+    assert.equal(reply.id, id);
+    assert.ok(!reply.error && !reply.result.isError, value);
+    return reply.result;
+  };
+  const call = async (id, name, args) =>
+    (await request(id, 'tools/call', { name, arguments: args })).structuredContent;
+  try {
+    const init = await request(1, 'initialize', {
+      protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'orchard-ui-test', version: '1' },
+    });
+    assert.equal(init.serverInfo.name, 'guoyuan');
+    send(undefined, 'notifications/initialized');
+    const { revision, task } = await call(2, 'orchard_get_task', { id });
+    assert.equal(task.status, '进行中');
+    assert.equal(task.sentText, text);
+    await call(3, 'orchard_update_task', { revision, id, changes: { status: '待检验', appendLog: '结果已核对' } });
+    await p.waitForSelector('[data-s="待检验"][aria-pressed=true]');
+    assert.equal(await p.inputValue('[data-f=log]'), '原记录\n结果已核对');
+    await p.click('[data-s="通过"]');
+    await save(p);
+    assert.equal((await call(4, 'orchard_get_task', { id })).task.status, '通过');
+    assert.equal(read().tasks[id].sentLog.length, 1);
+  } finally {
+    child.stdin.end();
+    await closed;
+  }
+  assert.equal(child.exitCode, 0);
 });
