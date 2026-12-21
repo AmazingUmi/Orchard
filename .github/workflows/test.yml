@@ -21,5 +21,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # 没有第三方依赖，不用安装。Windows 上会实际启动一次托盘脚本。
+      # 没有第三方依赖，不用安装。Windows 上会实际启动一次托盘脚本，并保存菜单截图。
       - run: npm test
+        env:
+          ORCHARD_SCREENSHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Windows'
+        with:
+          name: windows-tray-menu
+          path: ${{ runner.temp }}/shots

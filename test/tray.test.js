@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { menuModel, linkFor } from '../tray/model.js';
 import { startTray, trayHost } from '../tray/index.js';
 
@@ -98,15 +100,33 @@ test('显示脚本启动失败时报告原因', { timeout: 10000 }, async () => 
   assert.equal(message, 'no tray');
 });
 
-test('Windows：托盘脚本能显示菜单，标准输入关闭后正常退出', { skip: process.platform !== 'win32', timeout: 40000 }, async () => {
+test('Windows：托盘脚本画出菜单、响应点击，标准输入关闭后正常退出', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
   const { cmd, args } = trayHost();
-  // 先只检查语法，出错时信息更清楚。
-  execFileSync(cmd, ['-NoProfile', '-Command',
-    `$e = $null; [void][Management.Automation.Language.Parser]::ParseFile('${args.at(-2).replaceAll("'", "''")}', [ref]$null, [ref]$e); if ($e) { throw $e[0] }`]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guoyuan-tray-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // 在脚本的临时副本里加一段：画完菜单后报告状态，再依次点第二个时段、打开和退出。
+  const source = fs.readFileSync(args.at(-2), 'utf8');
+  const hook = 'Show-Model (ConvertFrom-Json $line)';
+  assert.equal(source.split(hook).length, 2);
+  const shot = process.env.ORCHARD_SCREENSHOTS && path.join(path.resolve(process.env.ORCHARD_SCREENSHOTS), 'windows-tray-menu.png');
+  if (shot) fs.mkdirSync(path.dirname(shot), { recursive: true });
+  const probe = path.join(dir, 'tray.ps1');
+  fs.writeFileSync(probe, source.replace(hook, () => `${hook}
+        Send-Line "visible=$($tray.Visible) icon=$($tray.Icon.Width -eq $traySize) items=$($menu.Items.Count) checked=$($menu.Items[3].Checked)"
+        $state.White = -not $state.White; Update-TrayIcon
+        ${shot ? `$menu.Show(50, 50); [Windows.Forms.Application]::DoEvents()
+        $bmp = New-Object Drawing.Bitmap $menu.Width, $menu.Height
+        $menu.DrawToBitmap($bmp, (New-Object Drawing.Rectangle 0, 0, $menu.Width, $menu.Height))
+        $bmp.Save('${shot.replaceAll("'", "''")}'); $menu.Close()` : ''}
+        foreach ($i in 3, 7, 8) { $menu.Items[$i].PerformClick() }`));
+  const cfg = { focus: { id: 'p2', day, start: +now, end: +now + 42 * 6e4 } };
+  // 菜单含中文，和 startTray 一样转成 ASCII 再发。
+  const line = JSON.stringify(menuModel(cfg, { now })).replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const r = await new Promise(resolve => {
-    const child = execFile(cmd, args, { windowsHide: true, timeout: 30000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
-    child.stdin.write(JSON.stringify(menuModel(null, { now, zh: false })) + '\n');
-    setTimeout(() => child.stdin.end(), 5000); // 留出 PowerShell 启动和画菜单的时间
+    const child = execFile(cmd, args.with(-2, probe), { windowsHide: true, timeout: 45000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+    let said = '';
+    child.stdout.on('data', d => { said += d; if (said.includes('quit\n')) child.stdin.end(); });
+    child.stdin.write(line + '\n');
   });
-  assert.deepEqual(r, { code: 0, stdout: '', stderr: '' });
+  assert.deepEqual(r, { code: 0, stdout: 'visible=True icon=True items=9 checked=True\nstart p2\nopen\nquit\n', stderr: '' });
 });
