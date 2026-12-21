@@ -25,7 +25,7 @@ npm install -g @amazingumi/guoyuan@latest
 guoyuan
 ```
 
-想关掉终端后继续使用，下次用 `guoyuan --background` 启动。退出时点 macOS 状态栏里的 **退出果园**，或执行启动时显示的 `kill` 命令。重启电脑后需重新启动。
+想关掉终端后继续使用，下次用 `guoyuan --background` 启动。退出时点 macOS 状态栏或 Windows 托盘图标里的 **退出果园**，或执行启动时显示的命令。重启电脑后需重新启动。
 
 升级时重新执行上面的安装命令。卸载用 `npm uninstall -g @amazingumi/guoyuan`，本地数据会保留。
 
@@ -150,11 +150,13 @@ MCP 默认与网页共用 `~/.guoyuan`。如果网页用了 `--data`，请给 MC
 </details>
 
 <details>
-<summary>语言、字体和 macOS 状态栏</summary>
+<summary>语言、字体和状态栏图标</summary>
 
 在 **⋯ → 设置** 切换中英文。手写字体从网上加载，离线时会使用系统字体。
 
 Mac 状态栏的橘子图标会随时段变化。点开可以看剩余时间、开始时段、回到林间或退出果园。点已完成的时段只会查看内容。菜单语言跟随系统。
+
+Windows 的图标在任务栏右侧的托盘里，右键打开同样的菜单，左键直接回到林间。看不到时点任务栏上的 `^`，可以把它拖出来固定。
 
 </details>
 
@@ -181,7 +183,7 @@ Mac 状态栏的橘子图标会随时段变化。点开可以看剩余时间、�
 | `--background` | 后台运行，日志写入数据目录的 `guoyuan.log` |
 | `--mcp` | 运行 stdio MCP 服务，不能和 `--background` 同用 |
 | `--no-open` | 不自动打开浏览器 |
-| `--no-menubar` | 隐藏 macOS 状态栏图标 |
+| `--no-menubar` | 隐藏 macOS 状态栏或 Windows 托盘图标 |
 | `--help` | 查看完整帮助 |
 
 </details>

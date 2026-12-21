@@ -46,9 +46,10 @@ server/mcp.js       MCP stdio 传输与协议协商
 server/tools.js     agent 工具描述、参数校验与任务操作
 web/index.html      页面骨架
 web/style.css       样式
-mac/menubar.js      macOS 状态栏图标：算菜单内容、启动子进程、处理点击
-mac/statusitem.jxa.js  状态栏图标的显示部分（系统自带的 osascript 运行，不用编译）
-mac/icons/          状态栏图标，18×18 单色 SVG
+tray/index.js       状态栏 / 托盘图标：按系统启动显示脚本、发送菜单内容、处理点击
+tray/model.js       菜单内容和点击结果，两个平台共用
+tray/mac/           macOS 显示脚本（系统自带的 osascript 运行）和 18×18 单色 SVG 图标
+tray/win/           Windows 显示脚本（系统自带的 PowerShell 5.1 运行）和 ICO 图标
 web/i18n.js         界面语言：tt('中文原文', ...参数) 查英文表，查不到就显示中文
 web/api.js          调后端接口
 web/model.js        配置、三方合并、树索引与导入校验
@@ -56,9 +57,12 @@ web/app.js          界面
 test/               服务端、命令行、前端数据逻辑和状态栏菜单的测试
 qa/browser.mjs      浏览器交互回归
 qa/performance.mjs  浏览器性能复测
+qa/tray-icons.mjs   由 tray/mac/icons 的 SVG 生成 Windows 用的 ICO
 ```
 
 状态栏菜单里的时段规则（默认四段、同类编号和跨日）与网页的 `web/model.js`、`web/app.js` 需要同步维护。点时段会打开 `#today/start/<时段 id>`，开始时段的逻辑只在网页里。
+
+两个平台的文件都在同一个 npm 包里，运行时按系统选择，其他系统不显示图标。显示脚本只负责画菜单，约定写在 `tray/index.js` 开头。改了 SVG 图标后，先按“浏览器回归”准备好环境，再运行 `npm run icons` 重新生成 ICO。`tray/win/tray.ps1` 只能用 ASCII 字符，否则 PowerShell 5.1 会按系统代码页读错。在 Windows 上运行 `npm test` 会实际启动一次托盘脚本，其他系统跳过这一项。
 
 ## 接口
 

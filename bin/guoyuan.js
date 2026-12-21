@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 // 命令行说中文还是英文：跟系统语言走，也可以用 GUOYUAN_LANG=zh|en 指定。
 const sysLang = process.env.GUOYUAN_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || '';
 const ZH = /^zh/i.test(sysLang);
+const WIN = process.platform === 'win32';
 const M = ZH ? {
   node: v => `果园需要 Node.js 22.13 或更新的版本（现在是 ${v}）。请到 https://nodejs.org 安装新版。`,
   needVal: a => `${a} 后面要跟一个值`,
@@ -21,9 +22,9 @@ const M = ZH ? {
   data: f => `数据：${f}`,
   stopHint: '按 Ctrl+C 停止',
   stopped: '果园已停止',
-  bgHint: (pid, icon) => `在后台运行，可以关掉终端了。退出：${icon ? '点状态栏图标里的“退出果园”，或' : ''}运行 kill ${pid}`,
+  bgHint: (kill, icon) => `在后台运行，可以关掉终端了。退出：${icon ? `点${WIN ? '托盘' : '状态栏'}图标里的“退出果园”，或` : ''}运行 ${kill}`,
   log: f => `日志：${f}`,
-  menubarFail: m => `状态栏图标没能启动：${m}`,
+  menubarFail: m => `${WIN ? '托盘' : '状态栏'}图标没能启动：${m}`,
   help: v => `果园 ${v}
 
 用法：guoyuan [选项]
@@ -35,7 +36,7 @@ const M = ZH ? {
       --mcp           供 agent 启动的本地 MCP 服务（stdio），不启动网页
       --background    在后台运行，关掉终端也不退出
       --no-open       启动后不自动打开浏览器
-      --no-menubar    不在 macOS 状态栏显示图标
+      --no-menubar    不显示 macOS 状态栏或 Windows 托盘图标
   -v, --version       显示版本
   -h, --help          显示这段说明
 `
@@ -55,9 +56,9 @@ const M = ZH ? {
   data: f => `Data: ${f}`,
   stopHint: 'Press Ctrl+C to stop',
   stopped: 'Orchard stopped',
-  bgHint: (pid, icon) => `Running in the background; you can close the terminal. To quit: ${icon ? 'use Quit Orchard in the menu bar, or ' : ''}run kill ${pid}`,
+  bgHint: (kill, icon) => `Running in the background; you can close the terminal. To quit: ${icon ? `use Quit Orchard in the ${WIN ? 'tray' : 'menu bar'}, or ` : ''}run ${kill}`,
   log: f => `Log: ${f}`,
-  menubarFail: m => `The menu bar icon failed to start: ${m}`,
+  menubarFail: m => `The ${WIN ? 'tray' : 'menu bar'} icon failed to start: ${m}`,
   help: v => `Orchard (果园) ${v}
 
 Usage: guoyuan [options]
@@ -69,7 +70,7 @@ Usage: guoyuan [options]
       --mcp           Run the local MCP server over stdio without the web app
       --background    Keep running after the terminal is closed
       --no-open       Don't open the browser after starting
-      --no-menubar    Don't show the macOS menu bar icon
+      --no-menubar    Don't show the macOS menu bar or Windows tray icon
   -v, --version       Show the version
   -h, --help          Show this help
 `
@@ -205,7 +206,8 @@ async function startWeb() {
     process.exit(1);
   });
 
-  let menubar = null;
+  const { startTray, trayHost } = await import('../tray/index.js');
+  let tray = null;
   app.server.listen(o.port, o.host, async () => {
     console.log(`\n  🍊 ${M.started(url)}`);
     if (!local) {
@@ -214,18 +216,19 @@ async function startWeb() {
       console.log(`     ${M.lanWarn}`);
     }
     console.log(`     ${M.data(path.join(o.data, 'guoyuan.db'))}`);
-    const icon = o.menubar && process.platform === 'darwin';
-    console.log(`     ${isBackground ? M.bgHint(process.pid, icon) : M.stopHint}\n`);
+    const icon = o.menubar && !!trayHost();
+    const kill = WIN ? `taskkill /PID ${process.pid} /F` : `kill ${process.pid}`;
+    console.log(`     ${isBackground ? M.bgHint(kill, icon) : M.stopHint}\n`);
     if (o.open) openBrowser(url);
     if (icon) {
-      const { startMenubar } = await import('../mac/menubar.js');
-      menubar = startMenubar({ getCfg: app.db.cfg, zh: ZH, url, open: openBrowser, onQuit: () => stop(), onError: m => console.error(M.menubarFail(m)) });
-      app.onChange(b => { if (b.cfg) menubar.update(); });
+      tray = startTray({ getCfg: app.db.cfg, zh: ZH, url, open: openBrowser, onQuit: () => stop(), onError: m => console.error(M.menubarFail(m)) });
+      app.onChange(b => { if (b.cfg) tray.update(); });
     }
     if (isBackground) process.send?.('ready', () => {});
   });
 
-  const stop = () => { console.log('\n' + M.stopped); menubar?.stop(); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), 300).unref(); };
+  const stop = () => { console.log('\n' + M.stopped); tray?.stop(); app.server.close(); app.server.closeAllConnections?.(); setTimeout(() => process.exit(0), WIN ? 1500 : 300).unref(); }; // Windows 多等一会儿，让托盘图标自己收掉
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+  if (WIN) process.on('SIGHUP', stop); // Windows 上直接关掉终端窗口
 }

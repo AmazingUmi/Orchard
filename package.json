@@ -9,8 +9,8 @@
   },
   "files": [
     "bin/",
-    "mac/",
     "server/",
+    "tray/",
     "web/"
   ],
   "scripts": {
@@ -19,6 +19,7 @@
     "test": "node --test",
     "test:web": "node --test qa/browser.mjs",
     "bench:web": "node qa/performance.mjs",
+    "icons": "node qa/tray-icons.mjs",
     "prepublishOnly": "npm test"
   },
   "engines": {

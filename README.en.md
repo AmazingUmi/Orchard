@@ -25,7 +25,7 @@ npm install -g @amazingumi/guoyuan@latest
 guoyuan
 ```
 
-To keep Orchard running after closing the terminal, start it with `guoyuan --background`. Choose **Quit Orchard** in the macOS menu bar or run the `kill` command printed at startup to stop it. Start it again after a reboot.
+To keep Orchard running after closing the terminal, start it with `guoyuan --background`. Choose **Quit Orchard** in the macOS menu bar or Windows tray, or run the command printed at startup, to stop it. Start it again after a reboot.
 
 Repeat the install command to upgrade. Running `npm uninstall -g @amazingumi/guoyuan` leaves your data in place.
 
@@ -150,11 +150,13 @@ MCP and the web app share `~/.guoyuan` by default. If you use `--data`, pass the
 </details>
 
 <details>
-<summary>Language, fonts and the macOS menu bar</summary>
+<summary>Language, fonts and the menu bar or tray icon</summary>
 
 Switch between English and Chinese in **⋯ → Settings**. The handwriting font loads online. Orchard uses system fonts offline.
 
 On a Mac, the orange in the menu bar changes with the current block. Open it to check the time left, start a block, return to Grove or quit Orchard. Selecting a completed block opens it without starting a timer. The menu follows the system language.
+
+On Windows, the icon sits in the tray at the right of the taskbar. Right-click it for the same menu, or left-click to go straight to Grove. If you can't see it, click `^` on the taskbar and drag the icon out to keep it visible.
 
 </details>
 
@@ -181,7 +183,7 @@ On a trusted network, run `guoyuan --host 0.0.0.0`. Open the LAN address printed
 | `--background` | Run in the background and log to `guoyuan.log` in the data directory |
 | `--mcp` | Run the stdio MCP server. Incompatible with `--background` |
 | `--no-open` | Skip opening the browser |
-| `--no-menubar` | Hide the macOS menu bar icon |
+| `--no-menubar` | Hide the macOS menu bar or Windows tray icon |
 | `--help` | Show all options |
 
 </details>

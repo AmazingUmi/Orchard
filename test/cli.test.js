@@ -45,7 +45,7 @@ test('--background：启动后命令返回，服务继续运行；再开一次�
   const port = await freePort();
   const args = ['--background', '--no-open', '--no-menubar', '--port', String(port), '--data', dataDir];
   const first = await run(args);
-  const pid = Number(first.stdout.match(/kill (\d+)/)?.[1]);
+  const pid = Number(first.stdout.match(/kill (?:\/PID )?(\d+)/)?.[1]);
   if (pid) defer(() => stopBackground(pid));
   assert.equal(first.code, 0, first.stderr);
   assert.ok(pid, first.stdout);
@@ -53,7 +53,7 @@ test('--background：启动后命令返回，服务继续运行；再开一次�
   const again = await run(args);
   assert.equal(again.code, 0, again.stderr);
   assert.match(again.stdout, /already running/);
-  assert.doesNotMatch(again.stdout, /kill \d+/);
+  assert.doesNotMatch(again.stdout, /kill (?:\/PID )?\d+/);
 });
 
 test('--background：端口被别的程序占用时报错退出', async t => {

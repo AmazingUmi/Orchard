@@ -1,11 +1,6 @@
-// macOS 状态栏图标（果园进程这一侧）：按当天安排算出菜单内容交给 statusitem.jxa.js 显示，
-// 点击后打开对应的网页。
-import { spawn } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// 状态栏（Windows 上是托盘）菜单的内容和点击结果，两个平台共用。只算数据，不碰系统界面。
 import { ID_RE } from '../server/db.js';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = ['patrol', 'deep', 'muse', 'prune'];
 const CN = '一二三四五六七八九十';
 
@@ -58,48 +53,9 @@ export function menuModel(cfg, { zh = true, now = new Date() } = {}) {
   };
 }
 
-// 状态栏脚本发回来的一行 → 要打开的网址；认不出来的返回 null。
+// 显示脚本发回来的一行 → 要打开的网址；认不出来的返回 null。
 export function linkFor(line, url) {
   if (line === 'open') return `${url}#garden`;
   const [cmd, id] = line.split(' ');
   return cmd === 'start' && ID_RE.test(id || '') ? `${url}#today/start/${id}` : null;
-}
-
-const ascii = v => JSON.stringify(v).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-
-export function startMenubar({ getCfg, zh, url, open, onQuit, onError = () => {} }) {
-  const child = spawn('/usr/bin/osascript', ['-l', 'JavaScript', path.join(HERE, 'statusitem.jxa.js'), path.join(HERE, 'icons')], { stdio: ['pipe', 'pipe', 'pipe'] });
-  let stopped = false, last = '', out = '', err = '';
-
-  const update = () => {
-    if (stopped || !child.stdin.writable) return;
-    try {
-      const line = ascii(menuModel(getCfg(), { zh }));
-      if (line !== last) child.stdin.write((last = line) + '\n');
-    } catch (e) { onError(e.message); }
-  };
-  // 倒计时和跨天靠定时刷新。
-  const timer = setInterval(update, 10000);
-  timer.unref();
-
-  child.stdin.on('error', () => {});
-  child.stdout.setEncoding('utf8').on('data', d => {
-    const lines = (out + d).split('\n');
-    out = lines.pop();
-    for (const l of lines) {
-      if (l === 'quit') { onQuit(); continue; }
-      const link = linkFor(l, url);
-      if (link) open(link);
-    }
-  });
-  child.stderr.setEncoding('utf8').on('data', d => { err = (err + d).slice(-500); });
-  child.on('error', e => { stopped = true; clearInterval(timer); onError(e.message); });
-  child.on('exit', code => {
-    clearInterval(timer);
-    if (!stopped && code) onError(err.trim() || `osascript exit ${code}`);
-    stopped = true;
-  });
-  update();
-
-  return { update, stop() { stopped = true; clearInterval(timer); child.stdin.end(); child.kill(); } };
 }
