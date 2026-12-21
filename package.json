@@ -1,6 +1,6 @@
 {
   "name": "@amazingumi/guoyuan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "果园 Orchard: a local, hand-drawn task planner for research. Break work into trees, decide what to hand to an AI agent, and keep your data on your own computer.",
   "author": "amazingumi",
   "type": "module",
